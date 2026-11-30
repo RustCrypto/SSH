@@ -14,7 +14,7 @@ use {
 #[cfg(feature = "ecdsa")]
 use super::{EcdsaPublicKey, SkEcdsaSha2NistP256};
 
-#[cfg(feature = "mldsa-eddsa")]
+#[cfg(feature = "unstable-mldsa-eddsa")]
 use super::MlDsa44Ed25519PublicKey;
 
 #[cfg(feature = "sha2")]
@@ -40,7 +40,7 @@ pub enum KeyData {
     Rsa(RsaPublicKey),
 
     /// ML-DSA public key data.
-    #[cfg(feature = "mldsa-eddsa")]
+    #[cfg(feature = "unstable-mldsa-eddsa")]
     MlDsa44Ed25519(MlDsa44Ed25519PublicKey),
 
     /// Security Key (FIDO/U2F) using ECDSA/NIST P-256 as specified in [PROTOCOL.u2f].
@@ -77,7 +77,7 @@ impl KeyData {
             Self::Ed25519(_) => Algorithm::Ed25519,
             #[cfg(feature = "alloc")]
             Self::Rsa(_) => Algorithm::Rsa { hash: None },
-            #[cfg(feature = "mldsa-eddsa")]
+            #[cfg(feature = "unstable-mldsa-eddsa")]
             Self::MlDsa44Ed25519(key) => key.algorithm(),
             #[cfg(feature = "ecdsa")]
             Self::SkEcdsaSha2NistP256(_) => Algorithm::SkEcdsaSha2NistP256,
@@ -139,7 +139,7 @@ impl KeyData {
     }
 
     /// Get MLDSA44-Ed25519 public key if this key is the correct type.
-    #[cfg(feature = "mldsa-eddsa")]
+    #[cfg(feature = "unstable-mldsa-eddsa")]
     #[must_use]
     pub fn mldsa44_ed25519(&self) -> Option<&MlDsa44Ed25519PublicKey> {
         match self {
@@ -225,7 +225,7 @@ impl KeyData {
     }
 
     /// Is this key an ML-DSA key?
-    #[cfg(feature = "mldsa-eddsa")]
+    #[cfg(feature = "unstable-mldsa-eddsa")]
     #[must_use]
     pub fn is_mldsa44_ed25519(&self) -> bool {
         matches!(self, Self::MlDsa44Ed25519(_))
@@ -276,7 +276,7 @@ impl KeyData {
             Algorithm::Ed25519 => Ed25519PublicKey::decode(reader).map(Self::Ed25519),
             #[cfg(feature = "alloc")]
             Algorithm::Rsa { .. } => RsaPublicKey::decode(reader).map(Self::Rsa),
-            #[cfg(feature = "mldsa-eddsa")]
+            #[cfg(feature = "unstable-mldsa-eddsa")]
             Algorithm::MlDsa44Ed25519 => {
                 MlDsa44Ed25519PublicKey::decode(reader).map(Self::MlDsa44Ed25519)
             }
@@ -315,7 +315,7 @@ impl KeyData {
             Self::Ed25519(key) => key.encoded_len(),
             #[cfg(feature = "alloc")]
             Self::Rsa(key) => key.encoded_len(),
-            #[cfg(feature = "mldsa-eddsa")]
+            #[cfg(feature = "unstable-mldsa-eddsa")]
             Self::MlDsa44Ed25519(key) => key.encoded_len(),
             #[cfg(feature = "ecdsa")]
             Self::SkEcdsaSha2NistP256(sk) => sk.encoded_len(),
@@ -337,7 +337,7 @@ impl KeyData {
             Self::Ed25519(key) => key.encode(writer),
             #[cfg(feature = "alloc")]
             Self::Rsa(key) => key.encode(writer),
-            #[cfg(feature = "mldsa-eddsa")]
+            #[cfg(feature = "unstable-mldsa-eddsa")]
             Self::MlDsa44Ed25519(key) => key.encode(writer),
             #[cfg(feature = "ecdsa")]
             Self::SkEcdsaSha2NistP256(sk) => sk.encode(writer),
@@ -419,7 +419,7 @@ impl From<RsaPublicKey> for KeyData {
     }
 }
 
-#[cfg(feature = "mldsa-eddsa")]
+#[cfg(feature = "unstable-mldsa-eddsa")]
 impl From<MlDsa44Ed25519PublicKey> for KeyData {
     fn from(public_key: MlDsa44Ed25519PublicKey) -> KeyData {
         Self::MlDsa44Ed25519(public_key)

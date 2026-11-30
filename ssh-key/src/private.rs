@@ -123,7 +123,7 @@ pub use crate::{
     },
 };
 
-#[cfg(feature = "mldsa-eddsa")]
+#[cfg(feature = "unstable-mldsa-eddsa")]
 pub use crate::composite::{MlDsa44Ed25519Keypair, MlDsa44Ed25519PrivateKey};
 
 #[cfg(feature = "ecdsa")]
@@ -632,7 +632,7 @@ impl PrivateKey {
             Algorithm::Rsa { .. } => {
                 KeypairData::from(RsaKeypair::random(rng, DEFAULT_RSA_KEY_SIZE)?)
             }
-            #[cfg(feature = "mldsa-eddsa")]
+            #[cfg(feature = "unstable-mldsa-eddsa")]
             Algorithm::MlDsa44Ed25519 => KeypairData::from(MlDsa44Ed25519Keypair::random(rng)?),
             _ => return Err(Error::AlgorithmUnknown),
         };
@@ -1014,7 +1014,7 @@ impl From<RsaKeypair> for PrivateKey {
     }
 }
 
-#[cfg(feature = "mldsa-eddsa")]
+#[cfg(feature = "unstable-mldsa-eddsa")]
 impl From<MlDsa44Ed25519Keypair> for PrivateKey {
     fn from(keypair: MlDsa44Ed25519Keypair) -> PrivateKey {
         KeypairData::from(keypair)
