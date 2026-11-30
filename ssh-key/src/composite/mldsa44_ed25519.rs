@@ -1,4 +1,4 @@
-//! `draft-miller-sshm-composite-sigs` instantiated for ML-DSA-44 ([FIPS204]) and Ed25519 ([RFC8032]).
+//! `draft-ietf-sshm-composite-sigs` instantiated for ML-DSA-44 ([FIPS204]) and Ed25519 ([RFC8032]).
 
 use super::{
     Classic, PostQuantum, classic::Ed25519Classic, composite_key, postquantum::MlDsa44PostQuantum,

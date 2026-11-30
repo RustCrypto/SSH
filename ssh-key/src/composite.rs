@@ -1,7 +1,7 @@
 //! Composite signature algorithms.
 //!
 //! Composite algorithms pair a post-quantum signature scheme with a classic one as specified in
-//! [draft-miller-sshm-composite-sigs]. A signature is only valid if *both* halves are
+//! [draft-ietf-sshm-composite-sigs]. A signature is only valid if *both* halves are
 //! valid, so the composite is no weaker than its stronger half.
 //!
 //! Keys and signatures are plain concatenations of the two halves, post-quantum first:
@@ -32,7 +32,7 @@
 //! signature   (2484) = mldsa_sig  (2420) || ed25519_sig  (64)
 //! ```
 //!
-//! [draft-miller-sshm-composite-sigs]: https://www.ietf.org/archive/id/draft-miller-sshm-composite-sigs-01.html
+//! [draft-ietf-sshm-composite-sigs]: https://www.ietf.org/archive/id/draft-ietf-sshm-composite-sigs-01.html
 
 mod classic;
 mod mldsa44_ed25519;
@@ -223,7 +223,7 @@ fn verify<P: PostQuantum, C: Classic>(
 }
 
 /// Macro for generating a composite key type given a classic and post-quantum key based on
-/// [draft-miller-sshm-composite-sigs].
+/// [draft-ietf-sshm-composite-sigs].
 macro_rules! composite_key {
     (
         label = $label:expr,
