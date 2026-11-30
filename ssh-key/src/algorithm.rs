@@ -53,7 +53,7 @@ const CERT_SK_ECDSA_SHA2_P256: &str = "sk-ecdsa-sha2-nistp256-cert-v01@openssh.c
 const CERT_SK_SSH_ED25519: &str = "sk-ssh-ed25519-cert-v01@openssh.com";
 
 /// OpenSSH certificate for MLDSA44-Ed25519 composite public key
-const CERT_MLDSA44_ED25519: &str = "ssh-mldsa44-ed25519-cert-v01@openssh.com";
+const CERT_MLDSA44_ED25519: &str = "ssh-mldsa44-ed25519-cert";
 
 /// ECDSA with SHA-256 + NIST P-256
 const ECDSA_SHA2_P256: &str = "ecdsa-sha2-nistp256";
@@ -95,7 +95,7 @@ const SK_ECDSA_SHA2_P256: &str = "sk-ecdsa-sha2-nistp256@openssh.com";
 const SK_SSH_ED25519: &str = "sk-ssh-ed25519@openssh.com";
 
 /// MLDSA44-Ed25519-SHA512 composite signature algorithm
-const SSH_MLDSA44_ED25519: &str = "ssh-mldsa44-ed25519@openssh.com";
+const SSH_MLDSA44_ED25519: &str = "ssh-mldsa44-ed25519";
 
 /// SSH key algorithms, i.e. digital signature algorithms used with SSH private/public keys.
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq, PartialOrd, Ord)]
@@ -152,7 +152,7 @@ impl Algorithm {
     /// - `ssh-rsa`
     /// - `sk-ecdsa-sha2-nistp256@openssh.com` (FIDO/U2F key)
     /// - `sk-ssh-ed25519@openssh.com` (FIDO/U2F key)
-    /// - `ssh-mldsa44-ed25519@openssh.com`
+    /// - `ssh-mldsa44-ed25519`
     ///
     /// Any other algorithms are mapped to the [`Algorithm::Other`] variant.
     ///
@@ -176,7 +176,7 @@ impl Algorithm {
     /// - `ssh-ed25519-cert-v01@openssh.com`
     /// - `sk-ecdsa-sha2-nistp256-cert-v01@openssh.com` (FIDO/U2F key)
     /// - `sk-ssh-ed25519-cert-v01@openssh.com` (FIDO/U2F key)
-    /// - `ssh-mldsa44-ed25519-cert-v01@openssh.com`
+    /// - `ssh-mldsa44-ed25519-cert`
     ///
     /// Any other algorithms are mapped to the [`Algorithm::Other`] variant.
     ///

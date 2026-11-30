@@ -32,8 +32,8 @@ const OPENSSH_PRIVATE_2: &str = include_str!("examples/mldsa44_ed25519_2");
 const PASSWORD: &[u8] = b"mekmitasdigoat";
 
 /// Expected SHA-256 fingerprints, as reported by `ssh-keygen -l`.
-const FINGERPRINT_1: &str = "SHA256:MHrtMS/Vf35zxTemIBpFyKqv9rT1bd1XMLqM9CnT8WY";
-const FINGERPRINT_2: &str = "SHA256:fkgm6buCjmefUacy+TObQT3vsbO08/z6D8VHKqlMh/4";
+const FINGERPRINT_1: &str = "SHA256:PwdCORll4fc1VZuqA0RN3k0MLS16G7vc0KffRBzIiHw";
+const FINGERPRINT_2: &str = "SHA256:oNLQLjo6UV8np7or7oL6e417piWYBXSe4r/1uPEaQ/c";
 
 #[test]
 fn decode_openssh_private_key() {

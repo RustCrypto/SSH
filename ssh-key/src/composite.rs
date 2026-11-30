@@ -24,7 +24,7 @@
 //! impls of the underlying key types cannot be reused — only the key types themselves and their
 //! conversions to the backing crypto crates, via the [`Classic`] and [`PostQuantum`] traits.
 //!
-//! For example, `ssh-mldsa44-ed25519@openssh.com` instantiates this with ML-DSA-44 and Ed25519:
+//! For example, `ssh-mldsa44-ed25519` instantiates this with ML-DSA-44 and Ed25519:
 //!
 //! ```text
 //! public key  (1344) = mldsa_pk   (1312) || ed25519_pk   (32)
