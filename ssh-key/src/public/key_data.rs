@@ -39,7 +39,7 @@ pub enum KeyData {
     #[cfg(feature = "alloc")]
     Rsa(RsaPublicKey),
 
-    /// ML-DSA public key data.
+    /// MLDSA44-Ed25519 public key data.
     #[cfg(feature = "unstable-mldsa-eddsa")]
     MlDsa44Ed25519(MlDsa44Ed25519PublicKey),
 
