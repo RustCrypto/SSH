@@ -45,11 +45,11 @@ const DSA_SIGNATURE_SIZE: usize = DSA_COMPONENT_SIZE * 2;
 const ED25519_SIGNATURE_SIZE: usize = 64;
 const SK_SIGNATURE_TRAILER_SIZE: usize = 5; // flags(u8), counter(u32)
 const SK_ED25519_SIGNATURE_SIZE: usize = ED25519_SIGNATURE_SIZE + SK_SIGNATURE_TRAILER_SIZE;
+#[cfg(feature = "unstable-mldsa-eddsa")]
 const MLDSA44_SIGNATURE_SIZE: usize = 2420;
+#[cfg(feature = "unstable-mldsa-eddsa")]
 const MLDSA44_ED25519_SIGNATURE_SIZE: usize = MLDSA44_SIGNATURE_SIZE + ED25519_SIGNATURE_SIZE;
 
-// Signature lengths are validated regardless of which backends are enabled, so the table above
-// cannot borrow the composite type's const. Pin them together when the feature is on.
 #[cfg(feature = "unstable-mldsa-eddsa")]
 const _: () = assert!(MLDSA44_ED25519_SIGNATURE_SIZE == MlDsa44Ed25519PublicKey::SIGNATURE_SIZE);
 
@@ -122,6 +122,7 @@ impl Signature {
             Algorithm::SkEd25519 if data.len() == SK_ED25519_SIGNATURE_SIZE => (),
             Algorithm::SkEcdsaSha2NistP256 => ecdsa_sig_size(&data, EcdsaCurve::NistP256, true)?,
             Algorithm::Rsa { .. } => (),
+            #[cfg(feature = "unstable-mldsa-eddsa")]
             Algorithm::MlDsa44Ed25519 if data.len() == MLDSA44_ED25519_SIGNATURE_SIZE => (),
             Algorithm::Other(_) if !data.is_empty() => (),
             _ => return Err(encoding::Error::Length.into()),

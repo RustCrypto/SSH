@@ -53,6 +53,7 @@ const CERT_SK_ECDSA_SHA2_P256: &str = "sk-ecdsa-sha2-nistp256-cert-v01@openssh.c
 const CERT_SK_SSH_ED25519: &str = "sk-ssh-ed25519-cert-v01@openssh.com";
 
 /// OpenSSH certificate for MLDSA44-Ed25519 composite public key
+#[cfg(feature = "unstable-mldsa-eddsa")]
 const CERT_MLDSA44_ED25519: &str = "ssh-mldsa44-ed25519-cert";
 
 /// ECDSA with SHA-256 + NIST P-256
@@ -95,6 +96,7 @@ const SK_ECDSA_SHA2_P256: &str = "sk-ecdsa-sha2-nistp256@openssh.com";
 const SK_SSH_ED25519: &str = "sk-ssh-ed25519@openssh.com";
 
 /// MLDSA44-Ed25519-SHA512 composite signature algorithm
+#[cfg(feature = "unstable-mldsa-eddsa")]
 const SSH_MLDSA44_ED25519: &str = "ssh-mldsa44-ed25519";
 
 /// SSH key algorithms, i.e. digital signature algorithms used with SSH private/public keys.
@@ -133,6 +135,7 @@ pub enum Algorithm {
     SkEd25519,
 
     /// MLDSA44-Ed25519-SHA512 composite signature algorithm.
+    #[cfg(feature = "unstable-mldsa-eddsa")]
     MlDsa44Ed25519,
 
     /// Other
@@ -206,6 +209,7 @@ impl Algorithm {
             }),
             CERT_SK_ECDSA_SHA2_P256 => Ok(Algorithm::SkEcdsaSha2NistP256),
             CERT_SK_SSH_ED25519 => Ok(Algorithm::SkEd25519),
+            #[cfg(feature = "unstable-mldsa-eddsa")]
             CERT_MLDSA44_ED25519 => Ok(Algorithm::MlDsa44Ed25519),
             #[cfg(feature = "alloc")]
             _ => Ok(Algorithm::Other(AlgorithmName::from_certificate_type(id)?)),
@@ -232,6 +236,7 @@ impl Algorithm {
             },
             Algorithm::SkEcdsaSha2NistP256 => SK_ECDSA_SHA2_P256,
             Algorithm::SkEd25519 => SK_SSH_ED25519,
+            #[cfg(feature = "unstable-mldsa-eddsa")]
             Algorithm::MlDsa44Ed25519 => SSH_MLDSA44_ED25519,
             #[cfg(feature = "alloc")]
             Algorithm::Other(algorithm) => algorithm.as_str(),
@@ -265,6 +270,7 @@ impl Algorithm {
             } => CERT_RSA_SHA2_512,
             Algorithm::SkEcdsaSha2NistP256 => CERT_SK_ECDSA_SHA2_P256,
             Algorithm::SkEd25519 => CERT_SK_SSH_ED25519,
+            #[cfg(feature = "unstable-mldsa-eddsa")]
             Algorithm::MlDsa44Ed25519 => CERT_MLDSA44_ED25519,
             Algorithm::Other(algorithm) => return algorithm.certificate_type(),
         }
@@ -296,6 +302,7 @@ impl Algorithm {
     }
 
     /// Is the algorithm the MLDSA44-Ed25519 composite scheme?
+    #[cfg(feature = "unstable-mldsa-eddsa")]
     #[must_use]
     pub fn is_mldsa44_ed25519(self) -> bool {
         matches!(self, Algorithm::MlDsa44Ed25519)
@@ -347,6 +354,7 @@ impl str::FromStr for Algorithm {
             SSH_RSA => Ok(Algorithm::Rsa { hash: None }),
             SK_ECDSA_SHA2_P256 => Ok(Algorithm::SkEcdsaSha2NistP256),
             SK_SSH_ED25519 => Ok(Algorithm::SkEd25519),
+            #[cfg(feature = "unstable-mldsa-eddsa")]
             SSH_MLDSA44_ED25519 => Ok(Algorithm::MlDsa44Ed25519),
             #[cfg(feature = "alloc")]
             _ => Ok(Algorithm::Other(AlgorithmName::from_str(id)?)),
