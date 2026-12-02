@@ -1,4 +1,4 @@
-//! Post-quantum halves of composite algorithms.
+//! Post-quantum components of composite algorithms.
 //!
 //! This is the only part of the composite layer that knows which post-quantum scheme is in play.
 

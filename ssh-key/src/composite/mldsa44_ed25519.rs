@@ -26,7 +26,7 @@ composite_key! {
 
     /// MLDSA44-Ed25519-SHA512 composite private key.
     ///
-    /// This is the seed representation: `mldsa_seed (32) || ed25519_seed (32)`. Both halves are
+    /// This is the seed representation: `mldsa_seed (32) || ed25519_seed (32)`. Both components are
     /// re-expanded from these seeds on demand.
     private_key = MlDsa44Ed25519PrivateKey,
 
@@ -60,7 +60,7 @@ mod tests {
             .expect("KAT private key should expand")
     }
 
-    /// The composite sizes must be the sum of the two halves' sizes, in both directions.
+    /// The composite sizes must be the sum of the two components' sizes, in both directions.
     #[test]
     fn kat_sizes() {
         assert_eq!(MlDsa44Ed25519PublicKey::BYTE_SIZE, KAT_PK.len());

@@ -1,10 +1,10 @@
 //! Composite signature algorithms.
 //!
 //! Composite algorithms pair a post-quantum signature scheme with a classical one as specified in
-//! [draft-ietf-sshm-composite-sigs]. A signature is only valid if *both* halves are
-//! valid, so the composite is no weaker than its stronger half.
+//! [draft-ietf-sshm-composite-sigs]. A signature is only valid if *both* components are
+//! valid, so the composite is no weaker than its stronger component.
 //!
-//! Keys and signatures are plain concatenations of the two halves, post-quantum first:
+//! Keys and signatures are plain concatenations of the two components, post-quantum first:
 //!
 //! ```text
 //! public key  = pq_pk      || classic_pk
@@ -12,15 +12,15 @@
 //! signature   = pq_sig     || classic_sig
 //! ```
 //!
-//! Both halves sign the same message representative `M'`, which binds a domain-separation prefix,
+//! Both components sign the same message representative `M'`, which binds a domain-separation prefix,
 //! the algorithm label, and the caller's context string to a SHA-512 digest of the message.
 //!
 //! ```text
 //! M' = PREFIX || LABEL || u8(ctx.len()) || ctx || SHA512(msg)
 //! ```
 //!
-//! The post-quantum half additionally passes `LABEL` as its own context string; the classical half
-//! signs `M'` directly. Because neither half signs the message itself, the `Signer`/`Verifier`
+//! The post-quantum component additionally passes `LABEL` as its own context string; the classical component
+//! signs `M'` directly. Because neither component signs the message itself, the `Signer`/`Verifier`
 //! impls of the underlying key types cannot be reused — only the key types themselves and their
 //! conversions to the backing crypto crates, via the [`Classic`] and [`PostQuantum`] traits.
 //!
@@ -57,7 +57,7 @@ const DIGEST_SIZE: usize = 64;
 /// Maximum length of a context string, since its length is encoded as a `u8`.
 const MAX_CTX_SIZE: usize = 255;
 
-/// The classical (non-post-quantum) half of a composite algorithm.
+/// The classical (non-post-quantum) component of a composite algorithm.
 ///
 /// Implementors are marker types; the trait exists to bundle a pair of existing SSH key
 /// types with the raw sign/verify operations over the composite message representative `M'`.
@@ -101,7 +101,7 @@ pub(crate) trait Classic {
     fn verify(public: &Self::Public, m_prime: &[u8], signature: &[u8]) -> Result<()>;
 }
 
-/// The post-quantum half of a composite algorithm.
+/// The post-quantum component of a composite algorithm.
 ///
 /// This is [`Classic`] plus a context string on the signing operations: the composite construction
 /// passes the algorithm label to the post-quantum scheme as its own context, on top of binding it
@@ -147,7 +147,7 @@ pub(crate) trait PostQuantum {
     fn verify(public: &Self::Public, m_prime: &[u8], ctx: &[u8], signature: &[u8]) -> Result<()>;
 }
 
-/// Build the message representative `M'` signed by both halves.
+/// Build the message representative `M'` signed by both components.
 ///
 /// # Errors
 /// Returns [`Error::Crypto`] if `ctx` is longer than [`MAX_CTX_SIZE`] bytes.
@@ -172,7 +172,7 @@ fn construct_m_prime(label: &[u8], msg: &[u8], ctx: &[u8]) -> Result<Vec<u8>> {
 /// Produce a composite signature over `msg` with the given context string.
 ///
 /// # Errors
-/// Returns [`Error::Crypto`] if `ctx` is longer than [`MAX_CTX_SIZE`] bytes or if either half's
+/// Returns [`Error::Crypto`] if `ctx` is longer than [`MAX_CTX_SIZE`] bytes or if either component's
 /// signature cannot be produced.
 fn sign<P: PostQuantum, C: Classic>(
     label: &[u8],
@@ -184,7 +184,7 @@ fn sign<P: PostQuantum, C: Classic>(
     let m_prime = construct_m_prime(label, msg, ctx)?;
 
     // Note the post-quantum context string is `label`, *not* `ctx`; `ctx` is already bound into
-    // `M'` for both halves.
+    // `M'` for both components.
     let pq_sig = P::sign(pq, &m_prime, label)?;
     let classic_sig = C::sign(classic, &m_prime)?;
 
@@ -198,7 +198,7 @@ fn sign<P: PostQuantum, C: Classic>(
 
 /// Verify a composite signature over `msg` with the given context string.
 ///
-/// Both halves must verify; a failure in either is fatal.
+/// Both components must verify; a failure in either is fatal.
 ///
 /// # Errors
 /// Returns [`Error::Signature`] if the signature is malformed or invalid, or [`Error::Crypto`] if
@@ -242,7 +242,7 @@ macro_rules! composite_key {
         keypair = $keypair:ident,
     ) => {
         /// Label identifying this composite algorithm. Also used as the context string of the
-        /// post-quantum half.
+        /// post-quantum component.
         const LABEL: &[u8] = $label;
 
         $(#[$public_doc])*
@@ -265,7 +265,7 @@ macro_rules! composite_key {
             ///
             /// # Errors
             /// Returns [`Error::Encoding`] with [`encoding::Error::Length`] if `key` is not
-            /// exactly [`Self::BYTE_SIZE`] bytes, or if either half's key is malformed.
+            /// exactly [`Self::BYTE_SIZE`] bytes, or if either component's key is malformed.
             pub fn new(key: impl AsRef<[u8]>) -> Result<Self> {
                 let key = key.as_ref();
 
@@ -289,7 +289,7 @@ macro_rules! composite_key {
                 $algorithm
             }
 
-            /// Get the classical half of this composite public key.
+            /// Get the classical component of this composite public key.
             #[must_use]
             pub fn $classic_name(&self) -> &$classic_public {
                 &self.$classic_name
@@ -388,7 +388,7 @@ macro_rules! composite_key {
             /// Generate a random composite private key.
             ///
             /// # Errors
-            /// Returns [`Error::Encoding`] with [`encoding::Error::Length`] if either half's seed is
+            /// Returns [`Error::Encoding`] with [`encoding::Error::Length`] if either component's seed is
             /// the wrong length, which cannot happen for a correctly sized input.
             #[cfg(feature = "rand_core")]
             pub fn random<R: rand_core::CryptoRng + ?Sized>(rng: &mut R) -> Result<Self> {
@@ -400,7 +400,7 @@ macro_rules! composite_key {
             /// Parse a composite private key from the two concatenated seeds.
             ///
             /// # Errors
-            /// Returns [`Error::Encoding`] with [`encoding::Error::Length`] if either half's seed is
+            /// Returns [`Error::Encoding`] with [`encoding::Error::Length`] if either component's seed is
             /// the wrong length, which cannot happen for a correctly sized input.
             pub fn from_bytes(bytes: &[u8; Self::BYTE_SIZE]) -> Result<Self> {
                 let (pq, classic) = bytes.split_at(<$pq as PostQuantum>::PRIVATE_KEY_SIZE);
@@ -423,7 +423,7 @@ macro_rules! composite_key {
                 bytes
             }
 
-            /// Get the classical half of this composite private key.
+            /// Get the classical component of this composite private key.
             #[must_use]
             pub fn $classic_name(&self) -> &$classic_private {
                 &self.$classic_name
@@ -527,7 +527,7 @@ macro_rules! composite_key {
             /// Sign `msg` with the given context string.
             ///
             /// # Errors
-            /// Returns [`Error::Crypto`] if either half's signature cannot be produced.
+            /// Returns [`Error::Crypto`] if either component's signature cannot be produced.
             pub(crate) fn sign_with_ctx(&self, msg: &[u8], ctx: &[u8]) -> Result<Vec<u8>> {
                 $crate::composite::sign::<$pq, $classic>(
                     LABEL,
@@ -541,7 +541,7 @@ macro_rules! composite_key {
             /// Sign `msg`, using an empty context string as SSH requires.
             ///
             /// # Errors
-            /// Returns [`Error::Crypto`] if either half's signature cannot be produced.
+            /// Returns [`Error::Crypto`] if either component's signature cannot be produced.
             pub(crate) fn sign_msg(&self, msg: &[u8]) -> Result<Vec<u8>> {
                 self.sign_with_ctx(msg, &[])
             }
