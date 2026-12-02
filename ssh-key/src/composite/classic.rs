@@ -1,10 +1,10 @@
-//! Classic (non-post-quantum) halves of composite algorithms.
+//! Classical (non-post-quantum) halves of composite algorithms.
 
 use super::Classic;
 use crate::{Error, Result, private::Ed25519PrivateKey, public::Ed25519PublicKey};
 use alloc::vec::Vec;
 
-/// Ed25519 classic half of a composite algorithm.
+/// Ed25519 classical half of a composite algorithm.
 pub(crate) struct Ed25519Classic {}
 
 impl Classic for Ed25519Classic {

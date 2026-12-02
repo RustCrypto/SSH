@@ -1,6 +1,6 @@
 //! Composite signature algorithms.
 //!
-//! Composite algorithms pair a post-quantum signature scheme with a classic one as specified in
+//! Composite algorithms pair a post-quantum signature scheme with a classical one as specified in
 //! [draft-ietf-sshm-composite-sigs]. A signature is only valid if *both* halves are
 //! valid, so the composite is no weaker than its stronger half.
 //!
@@ -19,7 +19,7 @@
 //! M' = PREFIX || LABEL || u8(ctx.len()) || ctx || SHA512(msg)
 //! ```
 //!
-//! The post-quantum half additionally passes `LABEL` as its own context string; the classic half
+//! The post-quantum half additionally passes `LABEL` as its own context string; the classical half
 //! signs `M'` directly. Because neither half signs the message itself, the `Signer`/`Verifier`
 //! impls of the underlying key types cannot be reused — only the key types themselves and their
 //! conversions to the backing crypto crates, via the [`Classic`] and [`PostQuantum`] traits.
@@ -57,7 +57,7 @@ const DIGEST_SIZE: usize = 64;
 /// Maximum length of a context string, since its length is encoded as a `u8`.
 const MAX_CTX_SIZE: usize = 255;
 
-/// The classic (non-post-quantum) half of a composite algorithm.
+/// The classical (non-post-quantum) half of a composite algorithm.
 ///
 /// Implementors are marker types; the trait exists to bundle a pair of existing SSH key
 /// types with the raw sign/verify operations over the composite message representative `M'`.
@@ -222,7 +222,7 @@ fn verify<P: PostQuantum, C: Classic>(
     C::verify(classic, &m_prime, classic_sig)
 }
 
-/// Macro for generating a composite key type given a classic and post-quantum key based on
+/// Macro for generating a composite key type given a classical and post-quantum key based on
 /// [draft-ietf-sshm-composite-sigs].
 macro_rules! composite_key {
     (
@@ -289,7 +289,7 @@ macro_rules! composite_key {
                 $algorithm
             }
 
-            /// Get the classic half of this composite public key.
+            /// Get the classical half of this composite public key.
             #[must_use]
             pub fn $classic_name(&self) -> &$classic_public {
                 &self.$classic_name
@@ -423,7 +423,7 @@ macro_rules! composite_key {
                 bytes
             }
 
-            /// Get the classic half of this composite private key.
+            /// Get the classical half of this composite private key.
             #[must_use]
             pub fn $classic_name(&self) -> &$classic_private {
                 &self.$classic_name
