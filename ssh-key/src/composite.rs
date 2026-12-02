@@ -46,6 +46,7 @@ use crate::{Error, Result};
 use alloc::{vec, vec::Vec};
 use core::{fmt::Debug, hash::Hash};
 use ctutils::CtEq;
+use rand_core::TryCryptoRng;
 use sha2::{Digest, Sha512};
 
 /// Domain-separation prefix shared by all composite signature algorithms.
@@ -95,6 +96,8 @@ pub(crate) trait Classic {
     fn derive_public(private: &Self::Private) -> Result<Self::Public>;
 
     /// Sign the composite message representative `M'`.
+    ///
+    /// Uses deterministic signing.
     fn sign(private: &Self::Private, m_prime: &[u8]) -> Result<Vec<u8>>;
 
     /// Verify a signature over the composite message representative `M'`.
@@ -140,7 +143,20 @@ pub(crate) trait PostQuantum {
     fn derive_public(private: &Self::Private) -> Result<Self::Public>;
 
     /// Sign the composite message representative `M'` with the given context string.
+    ///
+    /// Uses deterministic signing.
     fn sign(private: &Self::Private, m_prime: &[u8], ctx: &[u8]) -> Result<Vec<u8>>;
+
+    /// Sign the composite message representative `M'` with the given context string, drawing
+    /// signing randomness from `rng`.
+    ///
+    /// Uses randomized signing.
+    fn sign_with_rng<R: TryCryptoRng + ?Sized>(
+        private: &Self::Private,
+        m_prime: &[u8],
+        ctx: &[u8],
+        rng: &mut R,
+    ) -> Result<Vec<u8>>;
 
     /// Verify a signature over the composite message representative `M'` with the given context
     /// string.
@@ -171,6 +187,8 @@ fn construct_m_prime(label: &[u8], msg: &[u8], ctx: &[u8]) -> Result<Vec<u8>> {
 
 /// Produce a composite signature over `msg` with the given context string.
 ///
+/// Uses deterministic signing.
+///
 /// # Errors
 /// Returns [`Error::Crypto`] if `ctx` is longer than [`MAX_CTX_SIZE`] bytes or if either component's
 /// signature cannot be produced.
@@ -188,12 +206,42 @@ fn sign<P: PostQuantum, C: Classic>(
     let pq_sig = P::sign(pq, &m_prime, label)?;
     let classic_sig = C::sign(classic, &m_prime)?;
 
+    Ok(join_signatures::<P, C>(&pq_sig, &classic_sig))
+}
+
+/// Like [`sign`], but the post-quantum component is signed with randomness from `rng`.
+///
+/// Uses randomized signing.
+///
+/// # Errors
+/// Returns [`Error::Crypto`] if `ctx` is longer than [`MAX_CTX_SIZE`] bytes, if `rng` fails, or if
+/// either component's signature cannot be produced.
+fn sign_with_rng<P: PostQuantum, C: Classic, R: TryCryptoRng + ?Sized>(
+    label: &[u8],
+    pq: &P::Private,
+    classic: &C::Private,
+    msg: &[u8],
+    ctx: &[u8],
+    rng: &mut R,
+) -> Result<Vec<u8>> {
+    let m_prime = construct_m_prime(label, msg, ctx)?;
+
+    let pq_sig = P::sign_with_rng(pq, &m_prime, label, rng)?;
+
+    // Uses deterministic signing, all classic algorithms used are implemented to use deterministic signing.
+    let classic_sig = C::sign(classic, &m_prime)?;
+
+    Ok(join_signatures::<P, C>(&pq_sig, &classic_sig))
+}
+
+/// Concatenate the component signatures, post-quantum first.
+fn join_signatures<P: PostQuantum, C: Classic>(pq_sig: &[u8], classic_sig: &[u8]) -> Vec<u8> {
     let mut signature = vec![0u8; P::SIGNATURE_SIZE + C::SIGNATURE_SIZE];
     let (pq_out, classic_out) = signature.split_at_mut(P::SIGNATURE_SIZE);
-    pq_out.copy_from_slice(&pq_sig);
-    classic_out.copy_from_slice(&classic_sig);
+    pq_out.copy_from_slice(pq_sig);
+    classic_out.copy_from_slice(classic_sig);
 
-    Ok(signature)
+    signature
 }
 
 /// Verify a composite signature over `msg` with the given context string.
@@ -526,6 +574,8 @@ macro_rules! composite_key {
 
             /// Sign `msg` with the given context string.
             ///
+            /// Uses deterministic signing.
+            ///
             /// # Errors
             /// Returns [`Error::Crypto`] if either component's signature cannot be produced.
             pub(crate) fn sign_with_ctx(&self, msg: &[u8], ctx: &[u8]) -> Result<Vec<u8>> {
@@ -538,7 +588,33 @@ macro_rules! composite_key {
                 )
             }
 
+            /// Sign `msg` with the given context string, drawing the post-quantum component's
+            /// signing randomness from `rng`.
+            ///
+            /// Uses randomized signing.
+            ///
+            /// # Errors
+            /// Returns [`Error::Crypto`] if `rng` fails or either component's signature cannot be
+            /// produced.
+            pub(crate) fn sign_with_ctx_rng<R: rand_core::TryCryptoRng + ?Sized>(
+                &self,
+                msg: &[u8],
+                ctx: &[u8],
+                rng: &mut R,
+            ) -> Result<Vec<u8>> {
+                $crate::composite::sign_with_rng::<$pq, $classic, R>(
+                    LABEL,
+                    &self.private.$pq_name,
+                    &self.private.$classic_name,
+                    msg,
+                    ctx,
+                    rng,
+                )
+            }
+
             /// Sign `msg`, using an empty context string as SSH requires.
+            ///
+            /// Uses deterministic signing.
             ///
             /// # Errors
             /// Returns [`Error::Crypto`] if either component's signature cannot be produced.
@@ -632,9 +708,23 @@ macro_rules! composite_key {
             }
         }
 
+        // Uses deterministic signing.
         impl signature::Signer<$crate::Signature> for $keypair {
             fn try_sign(&self, message: &[u8]) -> signature::Result<$crate::Signature> {
                 Ok($crate::Signature::new(self.algorithm(), self.sign_msg(message)?)?)
+            }
+        }
+
+        // Uses randomized signing.
+        impl signature::RandomizedSigner<$crate::Signature> for $keypair {
+            fn try_sign_with_rng<R: rand_core::TryCryptoRng + ?Sized>(
+                &self,
+                rng: &mut R,
+                message: &[u8],
+            ) -> signature::Result<$crate::Signature> {
+                let signature = self.sign_with_ctx_rng(message, &[], rng)?;
+
+                Ok($crate::Signature::new(self.algorithm(), signature)?)
             }
         }
 

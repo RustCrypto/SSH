@@ -130,6 +130,24 @@ mod tests {
     }
 
     #[test]
+    fn randomized_signatures_verify_and_differ() {
+        use signature::{RandomizedSigner, Verifier};
+
+        let keypair = kat_keypair();
+
+        let first = keypair
+            .try_sign_with_rng(&mut getrandom::SysRng, KAT_M)
+            .unwrap();
+        let second = keypair
+            .try_sign_with_rng(&mut getrandom::SysRng, KAT_M)
+            .unwrap();
+
+        assert_ne!(first, second);
+        keypair.public.verify(KAT_M, &first).unwrap();
+        keypair.public.verify(KAT_M, &second).unwrap();
+    }
+
+    #[test]
     fn tampered_message_is_rejected() {
         let mut msg = KAT_M.to_vec();
         msg[0] ^= 1;

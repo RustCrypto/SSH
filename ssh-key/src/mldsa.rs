@@ -8,6 +8,7 @@ use alloc::{boxed::Box, vec::Vec};
 use core::fmt;
 use ctutils::{Choice, CtEq};
 use ml_dsa::{EncodedVerifyingKey, MlDsa44, MlDsa65, MlDsa87};
+use rand_core::TryCryptoRng;
 use zeroize::{Zeroize, Zeroizing};
 
 /// Size of an ML-DSA seed in bytes. This is the same for all parameter sets.
@@ -130,8 +131,9 @@ impl MlDsaPrivateKey {
         MlDsaPublicKey::new(params, &key)
     }
 
-    /// Sign `msg` with the deterministic (hedged-variant-free) FIPS 204 signing procedure, using
-    /// the given context string.
+    /// Sign `msg` with the FIPS 204 signing procedure, using the given context string.
+    ///
+    /// Uses deterministic signing.
     ///
     /// # Errors
     /// Returns [`Error::Crypto`] if the signature cannot be produced.
@@ -145,6 +147,27 @@ impl MlDsaPrivateKey {
             MlDsaParams::MlDsa44 => sign_deterministic::<MlDsa44>(&self.0, msg, ctx),
             MlDsaParams::MlDsa65 => sign_deterministic::<MlDsa65>(&self.0, msg, ctx),
             MlDsaParams::MlDsa87 => sign_deterministic::<MlDsa87>(&self.0, msg, ctx),
+        }
+    }
+
+    /// Sign `msg` with the FIPS 204 signing procedure, using the given context string and 32
+    /// bytes of randomness from `rng`.
+    ///
+    /// Uses randomized signing.
+    ///
+    /// # Errors
+    /// Returns [`Error::Crypto`] if `rng` fails or the signature cannot be produced.
+    pub(crate) fn sign_randomized<R: TryCryptoRng + ?Sized>(
+        &self,
+        params: MlDsaParams,
+        msg: &[u8],
+        ctx: &[u8],
+        rng: &mut R,
+    ) -> Result<Vec<u8>> {
+        match params {
+            MlDsaParams::MlDsa44 => sign_randomized::<MlDsa44, R>(&self.0, msg, ctx, rng),
+            MlDsaParams::MlDsa65 => sign_randomized::<MlDsa65, R>(&self.0, msg, ctx, rng),
+            MlDsaParams::MlDsa87 => sign_randomized::<MlDsa87, R>(&self.0, msg, ctx, rng),
         }
     }
 }
@@ -212,6 +235,8 @@ fn derive_public<P: ml_dsa::MlDsaParams>(seed: &[u8; SEED_SIZE]) -> Vec<u8> {
 }
 
 /// Sign `msg` with the concrete parameter set `P` and the given context string.
+///
+/// Uses deterministic signing.
 fn sign_deterministic<P: ml_dsa::MlDsaParams>(
     seed: &[u8; SEED_SIZE],
     msg: &[u8],
@@ -220,6 +245,24 @@ fn sign_deterministic<P: ml_dsa::MlDsaParams>(
     let signature = signing_key::<P>(seed)
         .expanded_key()
         .sign_deterministic(msg, ctx)
+        .map_err(|_| Error::Crypto)?;
+
+    Ok(signature.encode().as_slice().to_vec())
+}
+
+/// Sign `msg` with the concrete parameter set `P`, the given context string and randomness from
+/// `rng`.
+///
+/// Uses randomized signing.
+fn sign_randomized<P: ml_dsa::MlDsaParams, R: TryCryptoRng + ?Sized>(
+    seed: &[u8; SEED_SIZE],
+    msg: &[u8],
+    ctx: &[u8],
+    rng: &mut R,
+) -> Result<Vec<u8>> {
+    let signature = signing_key::<P>(seed)
+        .expanded_key()
+        .sign_randomized(msg, ctx, rng)
         .map_err(|_| Error::Crypto)?;
 
     Ok(signature.encode().as_slice().to_vec())

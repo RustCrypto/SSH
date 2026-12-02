@@ -8,6 +8,7 @@ use crate::{
     mldsa::{self, MlDsaParams, MlDsaPrivateKey, MlDsaPublicKey},
 };
 use alloc::vec::Vec;
+use rand_core::TryCryptoRng;
 
 /// ML-DSA-44
 pub(crate) struct MlDsa44PostQuantum {}
@@ -43,6 +44,16 @@ impl PostQuantum for MlDsa44PostQuantum {
 
     fn derive_public(private: &Self::Private) -> Result<Self::Public> {
         private.public_key(Self::PARAMS)
+    }
+
+    fn sign_with_rng<R: TryCryptoRng + ?Sized>(
+        private: &Self::Private,
+        m_prime: &[u8],
+        ctx: &[u8],
+        rng: &mut R,
+    ) -> Result<Vec<u8>> {
+        // Uses randomized signing.
+        private.sign_randomized(Self::PARAMS, m_prime, ctx, rng)
     }
 
     fn sign(private: &Self::Private, m_prime: &[u8], ctx: &[u8]) -> Result<Vec<u8>> {
