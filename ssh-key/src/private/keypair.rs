@@ -47,7 +47,7 @@ pub enum KeypairData {
     #[cfg(feature = "alloc")]
     Rsa(RsaKeypair),
 
-    /// ML-DSA keypair
+    /// MLDSA44-Ed25519 keypair
     #[cfg(feature = "unstable-mldsa-eddsa")]
     MlDsa44Ed25519(MlDsa44Ed25519Keypair),
 
