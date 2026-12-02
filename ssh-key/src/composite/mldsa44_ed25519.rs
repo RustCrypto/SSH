@@ -1,7 +1,8 @@
 //! `draft-ietf-sshm-composite-sigs` instantiated for ML-DSA-44 ([FIPS204]) and Ed25519 ([RFC8032]).
 
 use super::{
-    Classic, PostQuantum, classic::Ed25519Classic, composite_key, postquantum::MlDsa44PostQuantum,
+    Classical, PostQuantum, classical::Ed25519Classical, composite_key,
+    postquantum::MlDsa44PostQuantum,
 };
 use crate::{Algorithm, Error, Result, private::Ed25519PrivateKey, public::Ed25519PublicKey};
 use alloc::vec::Vec;
@@ -14,10 +15,10 @@ composite_key! {
     algorithm = Algorithm::MlDsa44Ed25519,
     postquantum = MlDsa44PostQuantum,
     postquantum_name = mldsa,
-    classic = Ed25519Classic,
-    classic_name = ed25519,
-    classic_public = Ed25519PublicKey,
-    classic_private = Ed25519PrivateKey,
+    classical = Ed25519Classical,
+    classical_name = ed25519,
+    classical_public = Ed25519PublicKey,
+    classical_private = Ed25519PrivateKey,
 
     /// MLDSA44-Ed25519-SHA512 composite public key.
     ///
@@ -71,12 +72,12 @@ mod tests {
         assert_eq!(
             MlDsa44Ed25519PublicKey::BYTE_SIZE,
             <MlDsa44PostQuantum as PostQuantum>::PUBLIC_KEY_SIZE
-                + <Ed25519Classic as Classic>::PUBLIC_KEY_SIZE
+                + <Ed25519Classical as Classical>::PUBLIC_KEY_SIZE
         );
         assert_eq!(
             MlDsa44Ed25519PrivateKey::BYTE_SIZE,
             <MlDsa44PostQuantum as PostQuantum>::PRIVATE_KEY_SIZE
-                + <Ed25519Classic as Classic>::PRIVATE_KEY_SIZE
+                + <Ed25519Classical as Classical>::PRIVATE_KEY_SIZE
         );
     }
 

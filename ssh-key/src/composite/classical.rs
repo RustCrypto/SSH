@@ -1,13 +1,13 @@
 //! Classical (non-post-quantum) components of composite algorithms.
 
-use super::Classic;
+use super::Classical;
 use crate::{Error, Result, private::Ed25519PrivateKey, public::Ed25519PublicKey};
 use alloc::vec::Vec;
 
 /// Ed25519 classical component of a composite algorithm.
-pub(crate) struct Ed25519Classic {}
+pub(crate) struct Ed25519Classical {}
 
-impl Classic for Ed25519Classic {
+impl Classical for Ed25519Classical {
     type Public = Ed25519PublicKey;
     type Private = Ed25519PrivateKey;
 

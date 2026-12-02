@@ -7,9 +7,9 @@
 //! Keys and signatures are plain concatenations of the two components, post-quantum first:
 //!
 //! ```text
-//! public key  = pq_pk      || classic_pk
-//! private key = pq_seed    || classic_seed
-//! signature   = pq_sig     || classic_sig
+//! public key  = pq_pk      || classical_pk
+//! private key = pq_seed    || classical_seed
+//! signature   = pq_sig     || classical_sig
 //! ```
 //!
 //! Both components sign the same message representative `M'`, which binds a domain-separation prefix,
@@ -22,7 +22,7 @@
 //! The post-quantum component additionally passes `LABEL` as its own context string; the classical component
 //! signs `M'` directly. Because neither component signs the message itself, the `Signer`/`Verifier`
 //! impls of the underlying key types cannot be reused — only the key types themselves and their
-//! conversions to the backing crypto crates, via the [`Classic`] and [`PostQuantum`] traits.
+//! conversions to the backing crypto crates, via the [`Classical`] and [`PostQuantum`] traits.
 //!
 //! For example, `ssh-mldsa44-ed25519` instantiates this with ML-DSA-44 and Ed25519:
 //!
@@ -34,7 +34,7 @@
 //!
 //! [draft-ietf-sshm-composite-sigs]: https://www.ietf.org/archive/id/draft-ietf-sshm-composite-sigs-01.html
 
-mod classic;
+mod classical;
 mod mldsa44_ed25519;
 mod postquantum;
 
@@ -63,8 +63,8 @@ const MAX_CTX_SIZE: usize = 255;
 /// Implementors are marker types; the trait exists to bundle a pair of existing SSH key
 /// types with the raw sign/verify operations over the composite message representative `M'`.
 ///
-/// See [`classic`] for the implementations.
-pub(crate) trait Classic {
+/// See [`classical`] for the implementations.
+pub(crate) trait Classical {
     /// Public key type, e.g. `Ed25519PublicKey`.
     type Public: Clone + Debug + Eq + Ord + Hash;
 
@@ -106,7 +106,7 @@ pub(crate) trait Classic {
 
 /// The post-quantum component of a composite algorithm.
 ///
-/// This is [`Classic`] plus a context string on the signing operations: the composite construction
+/// This is [`Classical`] plus a context string on the signing operations: the composite construction
 /// passes the algorithm label to the post-quantum scheme as its own context, on top of binding it
 /// into `M'`.
 ///
@@ -192,10 +192,10 @@ fn construct_m_prime(label: &[u8], msg: &[u8], ctx: &[u8]) -> Result<Vec<u8>> {
 /// # Errors
 /// Returns [`Error::Crypto`] if `ctx` is longer than [`MAX_CTX_SIZE`] bytes or if either component's
 /// signature cannot be produced.
-fn sign<P: PostQuantum, C: Classic>(
+fn sign<P: PostQuantum, C: Classical>(
     label: &[u8],
     pq: &P::Private,
-    classic: &C::Private,
+    classical: &C::Private,
     msg: &[u8],
     ctx: &[u8],
 ) -> Result<Vec<u8>> {
@@ -204,9 +204,9 @@ fn sign<P: PostQuantum, C: Classic>(
     // Note the post-quantum context string is `label`, *not* `ctx`; `ctx` is already bound into
     // `M'` for both components.
     let pq_sig = P::sign(pq, &m_prime, label)?;
-    let classic_sig = C::sign(classic, &m_prime)?;
+    let classical_sig = C::sign(classical, &m_prime)?;
 
-    Ok(join_signatures::<P, C>(&pq_sig, &classic_sig))
+    Ok(join_signatures::<P, C>(&pq_sig, &classical_sig))
 }
 
 /// Like [`sign`], but the post-quantum component is signed with randomness from `rng`.
@@ -216,10 +216,10 @@ fn sign<P: PostQuantum, C: Classic>(
 /// # Errors
 /// Returns [`Error::Crypto`] if `ctx` is longer than [`MAX_CTX_SIZE`] bytes, if `rng` fails, or if
 /// either component's signature cannot be produced.
-fn sign_with_rng<P: PostQuantum, C: Classic, R: TryCryptoRng + ?Sized>(
+fn sign_with_rng<P: PostQuantum, C: Classical, R: TryCryptoRng + ?Sized>(
     label: &[u8],
     pq: &P::Private,
-    classic: &C::Private,
+    classical: &C::Private,
     msg: &[u8],
     ctx: &[u8],
     rng: &mut R,
@@ -228,18 +228,18 @@ fn sign_with_rng<P: PostQuantum, C: Classic, R: TryCryptoRng + ?Sized>(
 
     let pq_sig = P::sign_with_rng(pq, &m_prime, label, rng)?;
 
-    // Uses deterministic signing, all classic algorithms used are implemented to use deterministic signing.
-    let classic_sig = C::sign(classic, &m_prime)?;
+    // Uses deterministic signing, all classical algorithms used are implemented to use deterministic signing.
+    let classical_sig = C::sign(classical, &m_prime)?;
 
-    Ok(join_signatures::<P, C>(&pq_sig, &classic_sig))
+    Ok(join_signatures::<P, C>(&pq_sig, &classical_sig))
 }
 
 /// Concatenate the component signatures, post-quantum first.
-fn join_signatures<P: PostQuantum, C: Classic>(pq_sig: &[u8], classic_sig: &[u8]) -> Vec<u8> {
+fn join_signatures<P: PostQuantum, C: Classical>(pq_sig: &[u8], classical_sig: &[u8]) -> Vec<u8> {
     let mut signature = vec![0u8; P::SIGNATURE_SIZE + C::SIGNATURE_SIZE];
-    let (pq_out, classic_out) = signature.split_at_mut(P::SIGNATURE_SIZE);
+    let (pq_out, classical_out) = signature.split_at_mut(P::SIGNATURE_SIZE);
     pq_out.copy_from_slice(pq_sig);
-    classic_out.copy_from_slice(classic_sig);
+    classical_out.copy_from_slice(classical_sig);
 
     signature
 }
@@ -251,10 +251,10 @@ fn join_signatures<P: PostQuantum, C: Classic>(pq_sig: &[u8], classic_sig: &[u8]
 /// # Errors
 /// Returns [`Error::Signature`] if the signature is malformed or invalid, or [`Error::Crypto`] if
 /// `ctx` is longer than [`MAX_CTX_SIZE`] bytes.
-fn verify<P: PostQuantum, C: Classic>(
+fn verify<P: PostQuantum, C: Classical>(
     label: &[u8],
     pq: &P::Public,
-    classic: &C::Public,
+    classical: &C::Public,
     msg: &[u8],
     ctx: &[u8],
     signature: &[u8],
@@ -264,10 +264,10 @@ fn verify<P: PostQuantum, C: Classic>(
     }
 
     let m_prime = construct_m_prime(label, msg, ctx)?;
-    let (pq_sig, classic_sig) = signature.split_at(P::SIGNATURE_SIZE);
+    let (pq_sig, classical_sig) = signature.split_at(P::SIGNATURE_SIZE);
 
     P::verify(pq, &m_prime, label, pq_sig)?;
-    C::verify(classic, &m_prime, classic_sig)
+    C::verify(classical, &m_prime, classical_sig)
 }
 
 /// Macro for generating a composite key type given a classical and post-quantum key based on
@@ -278,10 +278,10 @@ macro_rules! composite_key {
         algorithm = $algorithm:expr,
         postquantum = $pq:ty,
         postquantum_name = $pq_name:ident,
-        classic = $classic:ty,
-        classic_name = $classic_name:ident,
-        classic_public = $classic_public:ty,
-        classic_private = $classic_private:ty,
+        classical = $classical:ty,
+        classical_name = $classical_name:ident,
+        classical_public = $classical_public:ty,
+        classical_private = $classical_private:ty,
         $(#[$public_doc:meta])*
         public_key = $public_key:ident,
         $(#[$private_doc:meta])*
@@ -297,17 +297,17 @@ macro_rules! composite_key {
         #[derive(Clone, Debug, Eq, Hash, PartialEq, PartialOrd, Ord)]
         pub struct $public_key {
             $pq_name: <$pq as PostQuantum>::Public,
-            $classic_name: $classic_public,
+            $classical_name: $classical_public,
         }
 
         impl $public_key {
             /// Size of an encoded composite public key in bytes.
             pub const BYTE_SIZE: usize =
-                <$pq as PostQuantum>::PUBLIC_KEY_SIZE + <$classic as Classic>::PUBLIC_KEY_SIZE;
+                <$pq as PostQuantum>::PUBLIC_KEY_SIZE + <$classical as Classical>::PUBLIC_KEY_SIZE;
 
             /// Size of an encoded composite signature in bytes.
             pub const SIGNATURE_SIZE: usize =
-                <$pq as PostQuantum>::SIGNATURE_SIZE + <$classic as Classic>::SIGNATURE_SIZE;
+                <$pq as PostQuantum>::SIGNATURE_SIZE + <$classical as Classical>::SIGNATURE_SIZE;
 
             /// Create a composite public key from the two concatenated public keys.
             ///
@@ -321,11 +321,11 @@ macro_rules! composite_key {
                     return Err(encoding::Error::Length.into());
                 }
 
-                let (pq, classic) = key.split_at(<$pq as PostQuantum>::PUBLIC_KEY_SIZE);
+                let (pq, classical) = key.split_at(<$pq as PostQuantum>::PUBLIC_KEY_SIZE);
 
                 Ok(Self {
                     $pq_name: <$pq as PostQuantum>::public_from_bytes(pq)?,
-                    $classic_name: <$classic as Classic>::public_from_bytes(classic)?,
+                    $classical_name: <$classical as Classical>::public_from_bytes(classical)?,
                 })
             }
 
@@ -339,8 +339,8 @@ macro_rules! composite_key {
 
             /// Get the classical component of this composite public key.
             #[must_use]
-            pub fn $classic_name(&self) -> &$classic_public {
-                &self.$classic_name
+            pub fn $classical_name(&self) -> &$classical_public {
+                &self.$classical_name
             }
 
             /// Get the concatenated encoding of this composite public key.
@@ -348,8 +348,8 @@ macro_rules! composite_key {
             pub fn to_bytes(&self) -> Vec<u8> {
                 let mut bytes = Vec::with_capacity(Self::BYTE_SIZE);
                 bytes.extend_from_slice(<$pq as PostQuantum>::public_as_bytes(&self.$pq_name));
-                bytes.extend_from_slice(<$classic as Classic>::public_as_bytes(
-                    &self.$classic_name,
+                bytes.extend_from_slice(<$classical as Classical>::public_as_bytes(
+                    &self.$classical_name,
                 ));
                 bytes
             }
@@ -364,10 +364,10 @@ macro_rules! composite_key {
                 ctx: &[u8],
                 signature: &[u8],
             ) -> Result<()> {
-                $crate::composite::verify::<$pq, $classic>(
+                $crate::composite::verify::<$pq, $classical>(
                     LABEL,
                     &self.$pq_name,
-                    &self.$classic_name,
+                    &self.$classical_name,
                     msg,
                     ctx,
                     signature,
@@ -425,13 +425,13 @@ macro_rules! composite_key {
         #[derive(Clone)]
         pub struct $private_key {
             $pq_name: <$pq as PostQuantum>::Private,
-            $classic_name: $classic_private,
+            $classical_name: $classical_private,
         }
 
         impl $private_key {
             /// Size of an encoded composite private key in bytes.
             pub const BYTE_SIZE: usize =
-                <$pq as PostQuantum>::PRIVATE_KEY_SIZE + <$classic as Classic>::PRIVATE_KEY_SIZE;
+                <$pq as PostQuantum>::PRIVATE_KEY_SIZE + <$classical as Classical>::PRIVATE_KEY_SIZE;
 
             /// Generate a random composite private key.
             ///
@@ -451,11 +451,11 @@ macro_rules! composite_key {
             /// Returns [`Error::Encoding`] with [`encoding::Error::Length`] if either component's seed is
             /// the wrong length, which cannot happen for a correctly sized input.
             pub fn from_bytes(bytes: &[u8; Self::BYTE_SIZE]) -> Result<Self> {
-                let (pq, classic) = bytes.split_at(<$pq as PostQuantum>::PRIVATE_KEY_SIZE);
+                let (pq, classical) = bytes.split_at(<$pq as PostQuantum>::PRIVATE_KEY_SIZE);
 
                 Ok(Self {
                     $pq_name: <$pq as PostQuantum>::private_from_bytes(pq)?,
-                    $classic_name: <$classic as Classic>::private_from_bytes(classic)?,
+                    $classical_name: <$classical as Classical>::private_from_bytes(classical)?,
                 })
             }
 
@@ -463,18 +463,18 @@ macro_rules! composite_key {
             #[must_use]
             pub fn to_bytes(&self) -> [u8; Self::BYTE_SIZE] {
                 let mut bytes = [0u8; Self::BYTE_SIZE];
-                let (pq, classic) = bytes.split_at_mut(<$pq as PostQuantum>::PRIVATE_KEY_SIZE);
+                let (pq, classical) = bytes.split_at_mut(<$pq as PostQuantum>::PRIVATE_KEY_SIZE);
                 pq.copy_from_slice(<$pq as PostQuantum>::private_as_bytes(&self.$pq_name));
-                classic.copy_from_slice(<$classic as Classic>::private_as_bytes(
-                    &self.$classic_name,
+                classical.copy_from_slice(<$classical as Classical>::private_as_bytes(
+                    &self.$classical_name,
                 ));
                 bytes
             }
 
             /// Get the classical component of this composite private key.
             #[must_use]
-            pub fn $classic_name(&self) -> &$classic_private {
-                &self.$classic_name
+            pub fn $classical_name(&self) -> &$classical_private {
+                &self.$classical_name
             }
 
             /// Re-derive the composite public key from the two seeds.
@@ -485,8 +485,8 @@ macro_rules! composite_key {
             pub fn public_key(&self) -> Result<$public_key> {
                 Ok($public_key {
                     $pq_name: <$pq as PostQuantum>::derive_public(&self.$pq_name)?,
-                    $classic_name: <$classic as Classic>::derive_public(
-                        &self.$classic_name,
+                    $classical_name: <$classical as Classical>::derive_public(
+                        &self.$classical_name,
                     )?,
                 })
             }
@@ -508,7 +508,7 @@ macro_rules! composite_key {
         impl CtEq for $private_key {
             fn ct_eq(&self, other: &Self) -> ctutils::Choice {
                 self.$pq_name.ct_eq(&other.$pq_name)
-                    & self.$classic_name.ct_eq(&other.$classic_name)
+                    & self.$classical_name.ct_eq(&other.$classical_name)
             }
         }
 
@@ -579,10 +579,10 @@ macro_rules! composite_key {
             /// # Errors
             /// Returns [`Error::Crypto`] if either component's signature cannot be produced.
             pub(crate) fn sign_with_ctx(&self, msg: &[u8], ctx: &[u8]) -> Result<Vec<u8>> {
-                $crate::composite::sign::<$pq, $classic>(
+                $crate::composite::sign::<$pq, $classical>(
                     LABEL,
                     &self.private.$pq_name,
-                    &self.private.$classic_name,
+                    &self.private.$classical_name,
                     msg,
                     ctx,
                 )
@@ -602,10 +602,10 @@ macro_rules! composite_key {
                 ctx: &[u8],
                 rng: &mut R,
             ) -> Result<Vec<u8>> {
-                $crate::composite::sign_with_rng::<$pq, $classic, R>(
+                $crate::composite::sign_with_rng::<$pq, $classical, R>(
                     LABEL,
                     &self.private.$pq_name,
-                    &self.private.$classic_name,
+                    &self.private.$classical_name,
                     msg,
                     ctx,
                     rng,
