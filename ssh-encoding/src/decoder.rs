@@ -1,6 +1,6 @@
 //! Shared decoder for SSH protocol data types.
 
-use crate::{Decode, Error, MAX_MSG_SIZE, Reader, Result};
+use crate::{Decode, Error, MAX_MSG_SIZE, MpintRef, Reader, Result};
 use core::{fmt, str};
 
 /// Maximum number of simultaneously active nested decoding scopes.
@@ -194,6 +194,59 @@ impl<R: Reader> Decoder<R> {
     /// - Returns [`Error::CharacterEncoding`] if the data is not valid UTF-8.
     pub fn read_string<'o>(&mut self, buf: &'o mut [u8]) -> Result<&'o str> {
         Ok(str::from_utf8(self.read_string_bytes(buf)?)?)
+    }
+
+    /// Decode an SSH `mpint`, left-padding its unsigned big-endian magnitude with zeros to fill `out`.
+    ///
+    /// Returns the significant bytes in `out`, or an empty slice for zero. Redundant leading
+    /// zeros are accepted up to the 2049-byte wire limit. Decoding is variable-time.
+    ///
+    /// # Errors
+    /// Returns [`Error::MpintEncoding`] for a negative encoding or [`Error::Length`] if
+    /// the encoding exceeds the wire limit or the magnitude does not fit in `out`.
+    /// Propagates errors from the reader.
+    pub fn read_mpint_bytes<'o>(&mut self, out: &'o mut [u8]) -> Result<&'o [u8]> {
+        self.read_prefixed(|reader| {
+            let Some(first) = reader.read_mpint_prefix()? else {
+                out.fill(0);
+                return Ok(&out[out.len()..]);
+            };
+
+            let len = reader.remaining_len() + 1;
+            let offset = out.len().checked_sub(len).ok_or(Error::Length)?;
+            let (padding, magnitude) = out.split_at_mut(offset);
+            padding.fill(0);
+            magnitude[0] = first;
+            reader.read(&mut magnitude[1..])?;
+            Ok(&*magnitude)
+        })
+    }
+
+    /// Read the first significant byte in a length-delimited mpint body, or `None` for zero.
+    pub(crate) fn read_mpint_prefix(&mut self) -> Result<Option<u8>> {
+        let len = self.remaining_len();
+        if len > MpintRef::MAX_SIZE + 1 {
+            return Err(Error::Length);
+        }
+        if len == 0 {
+            return Ok(None);
+        }
+
+        let mut first = u8::decode(self)?;
+        if first >= 0x80 {
+            return Err(Error::MpintEncoding);
+        }
+        if first != 0 && len > MpintRef::MAX_SIZE {
+            return Err(Error::Length);
+        }
+
+        while first == 0 {
+            if self.is_finished() {
+                return Ok(None);
+            }
+            first = u8::decode(self)?;
+        }
+        Ok(Some(first))
     }
 
     /// Drain the given number of bytes from the reader, discarding them.
