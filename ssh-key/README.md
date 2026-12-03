@@ -71,18 +71,18 @@ methods with a type that implements `AssociatedHashAlg`.
 
 ### Supported Signature Algorithms
 
-| Name                                 | Decode | Encode | Cert | Keygen | Sign | Verify | Feature   | `no_std` |
-|--------------------------------------|--------|--------|------|--------|------|--------|-----------|----------|
-| `ecdsa‑sha2‑nistp256`                | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `p256`    | heapless |
-| `ecdsa‑sha2‑nistp384`                | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `p384`    | heapless |
-| `ecdsa‑sha2‑nistp521`                | ✅     | ✅     | ✅   | ✅️️     | ✅️ ️  | ✅️️     | `p521`    | heapless |
+| Name                                 | Decode | Encode | Cert | Keygen | Sign | Verify | Feature   | Alloc? |
+|--------------------------------------|--------|--------|------|--------|------|--------|--------------------------|----------|
+| `ecdsa‑sha2‑nistp256`                | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `p256`    | `no_alloc` |
+| `ecdsa‑sha2‑nistp384`                | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `p384`    | `no_alloc` |
+| `ecdsa‑sha2‑nistp521`                | ✅     | ✅     | ✅   | ✅️️     | ✅️ ️  | ✅️️     | `p521`    | `no_alloc` |
 | `ssh‑dsa`                            | ✅     | ✅     | ✅   | ✅     | ✅️   | ✅️     | `dsa`     | `alloc` ️ |
-| `ssh‑ed25519`                        | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅     | `ed25519` | heapless |
+| `ssh‑ed25519`                        | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅     | `ed25519` | `no_alloc` |
 | `ssh‑rsa`                            | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅     | `rsa`     | `alloc`  |
 | `sk‑ecdsa‑sha2‑nistp256@openssh.com` | ✅     | ✅     | ✅   | ⛔     | ⛔️   | ✅️     | ⛔        | `alloc`  |
 | `sk‑ssh‑ed25519@openssh.com`         | ✅     | ✅     | ✅   | ⛔     | ⛔️   | ✅️️     | `ed25519` | `alloc`  |
-| `ssh‑mldsa44‑ed25519`                | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `unstable-mldsa-ed25519` | `alloc`  |
-| `ssh‑mldsa87‑p384`                   | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `unstable-mldsa-p384` | `alloc`  |
+| `ssh‑mldsa44‑ed25519`                | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `unstable-mldsa-ed25519` | `no_alloc` |
+| `ssh‑mldsa87‑p384`                   | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `unstable-mldsa-p384` | `no_alloc` |
 
 By default *no SSH signature algorithms are enabled* and you will get an
 `Error::AlgorithmUnsupported` error if you try to use them.
@@ -98,6 +98,12 @@ functionality for a particular SSH key algorithm.
 at least one of `ed25519` or `p384`. The `unstable-mldsa-ed25519` and
 `unstable-mldsa-p384` features enable the corresponding pair. For example,
 `crypto` together with `unstable-mldsa` enables both composites.
+
+With default features disabled, both composites support key generation, OpenSSH
+key encoding and decoding, and signing and verification with `Signature`.
+Heapless builds store the public key and signature bytes inline. ML-DSA also
+uses stack space for its working buffers. Certificates and `SshSig` require
+the `alloc` feature.
 
 ## License
 

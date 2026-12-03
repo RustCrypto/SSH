@@ -1,21 +1,28 @@
 //! Keys for the ML-DSA-44 and Ed25519 composite signature algorithm.
 
-use crate::{Algorithm, Error, Result, private::Ed25519PrivateKey, public::Ed25519PublicKey};
-use alloc::{boxed::Box, vec::Vec};
+use crate::{
+    Algorithm, Error, Result,
+    composite::{PublicKeyBytes, derive_public_key},
+    private::Ed25519PrivateKey,
+    public::Ed25519PublicKey,
+};
 use core::fmt;
 use ctutils::{Choice, CtEq};
 use encoding::{CheckedSum, Decode, Decoder, Encode, Reader, Writer};
-use ml_dsa::{EncodedSignature, EncodedVerifyingKey, MlDsa44, Seed, SigningKey};
+use ml_dsa::{EncodedSignature, EncodedVerifyingKey, MlDsa44, Seed};
 use rand_core::CryptoRng;
 use signature::{Keypair, KeypairRef};
 use zeroize::Zeroizing;
+
+#[cfg(feature = "alloc")]
+use alloc::vec::Vec;
 
 /// MLDSA44-Ed25519-SHA512 composite public key.
 ///
 /// Encoded as the 1312-byte ML-DSA public key followed by the 32-byte Ed25519 public key.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, PartialOrd, Ord)]
 pub struct MlDsa44Ed25519PublicKey {
-    pub(super) mldsa: Box<EncodedVerifyingKey<MlDsa44>>,
+    pub(super) mldsa: PublicKeyBytes<MlDsa44>,
     ed25519: Ed25519PublicKey,
 }
 
@@ -33,12 +40,7 @@ impl MlDsa44Ed25519PublicKey {
     /// # Errors
     /// Returns [`encoding::Error::Length`] if the input has the wrong length.
     pub fn new(key: impl AsRef<[u8]>) -> Result<Self> {
-        let bytes: &[u8; Self::BYTE_SIZE] = key.as_ref().try_into()?;
-        let (mldsa, ed25519) = bytes.split_at(size_of::<EncodedVerifyingKey<MlDsa44>>());
-        Ok(Self {
-            mldsa: Box::new(mldsa.try_into()?),
-            ed25519: ed25519.try_into()?,
-        })
+        Self::decode_bytes(&mut Decoder::new(key.as_ref())?)
     }
 
     /// Get the SSH algorithm for this public key.
@@ -54,12 +56,23 @@ impl MlDsa44Ed25519PublicKey {
     }
 
     /// Get the concatenated encoding of both public keys.
+    #[cfg(feature = "alloc")]
     #[must_use]
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(Self::BYTE_SIZE);
         bytes.extend_from_slice(self.mldsa.as_slice());
         bytes.extend_from_slice(self.ed25519.as_ref());
         bytes
+    }
+
+    fn decode_bytes(reader: &mut Decoder<impl Reader>) -> Result<Self> {
+        if reader.remaining_len() != Self::BYTE_SIZE {
+            return Err(encoding::Error::Length.into());
+        }
+        let mut mldsa = PublicKeyBytes::<MlDsa44>::default();
+        reader.read(mldsa.as_mut_slice())?;
+        let ed25519 = Ed25519PublicKey(Decode::decode(reader)?);
+        Ok(Self { mldsa, ed25519 })
     }
 }
 
@@ -75,8 +88,7 @@ impl Decode for MlDsa44Ed25519PublicKey {
     type Error = Error;
 
     fn decode(reader: &mut Decoder<impl Reader>) -> Result<Self> {
-        let mut bytes = [0u8; Self::BYTE_SIZE];
-        Self::new(reader.read_string_bytes(&mut bytes)?)
+        reader.read_prefixed(Self::decode_bytes)
     }
 }
 
@@ -158,9 +170,8 @@ impl MlDsa44Ed25519PrivateKey {
     /// # Errors
     /// Key derivation for these fixed-size seeds is infallible.
     pub fn public_key(&self) -> Result<MlDsa44Ed25519PublicKey> {
-        let signing_key = SigningKey::<MlDsa44>::from_seed(&self.mldsa);
         Ok(MlDsa44Ed25519PublicKey {
-            mldsa: Box::new(signing_key.as_ref().encode()),
+            mldsa: derive_public_key::<MlDsa44>(&self.mldsa),
             ed25519: Ed25519PublicKey::from(&self.ed25519),
         })
     }

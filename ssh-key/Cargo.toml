@@ -31,7 +31,7 @@ dsa = { version = "0.7", optional = true, default-features = false, features = [
 ed25519-dalek = { version = "3", optional = true, default-features = false }
 hex = { version = "0.4", optional = true, default-features = false, features = ["alloc"] }
 hmac = { version = "0.13", optional = true }
-ml-dsa = { version = "0.1", optional = true, default-features = false, features = ["alloc", "zeroize"] }
+ml-dsa = { version = "0.1", optional = true, default-features = false, features = ["zeroize"] }
 p256 = { version = "0.14", optional = true, default-features = false, features = ["ecdsa"] }
 p384 = { version = "0.14", optional = true, default-features = false, features = ["ecdsa"] }
 p521 = { version = "0.14", optional = true, default-features = false, features = ["ecdsa"] }
@@ -49,7 +49,7 @@ getrandom = { version = "0.4", features = ["sys_rng"] }
 
 [features]
 default = ["ecdsa", "rand_core", "sha2", "std"]
-alloc = ["encoding/alloc", "signature/alloc", "zeroize/alloc", ]
+alloc = ["encoding/alloc", "ml-dsa?/alloc", "signature/alloc", "zeroize/alloc"]
 std = ["alloc"]
 
 crypto = ["ed25519", "p256", "p384", "p521", "rsa"] # NOTE: `dsa` is obsolete/weak
@@ -75,7 +75,7 @@ sha2 = ["dep:sha2"]
 tdes = ["cipher/tdes", "encryption"]
 
 # Composite signatures from draft-ietf-sshm-composite-sigs-01
-unstable-mldsa = ["dep:ml-dsa", "ml-dsa/rand_core", "alloc", "rand_core", "sha2", "signature/rand_core"]
+unstable-mldsa = ["dep:ml-dsa", "ml-dsa/rand_core", "rand_core", "sha2", "signature/rand_core"]
 unstable-mldsa-ed25519 = ["unstable-mldsa", "ed25519"]
 unstable-mldsa-p384 = ["unstable-mldsa", "p384"]
 
