@@ -44,6 +44,8 @@ compile_error!("the `unstable-mldsa` feature requires `ed25519` or `p384`");
 mod mldsa44_ed25519;
 #[cfg(feature = "p384")]
 mod mldsa87_p384;
+#[cfg(not(feature = "alloc"))]
+mod signature_data;
 
 #[cfg(feature = "ed25519")]
 pub use mldsa44_ed25519::{
@@ -51,35 +53,63 @@ pub use mldsa44_ed25519::{
 };
 #[cfg(feature = "p384")]
 pub use mldsa87_p384::{MlDsa87P384Keypair, MlDsa87P384PrivateKey, MlDsa87P384PublicKey};
+#[cfg(not(feature = "alloc"))]
+pub(crate) use signature_data::SignatureData;
 
 use crate::{Error, Result};
-use alloc::vec::Vec;
-use ml_dsa::{ExpandedSigningKey, MlDsaParams, VerifyingKey};
+use encoding::Writer;
+use ml_dsa::{EncodedVerifyingKey, ExpandedSigningKey, MlDsaParams, VerifyingKey};
 use rand_core::TryCryptoRng;
 use sha2::{Digest, Sha512};
 use signature::{Signer, Verifier};
+
+#[cfg(feature = "alloc")]
+type PublicKeyBytes<P> = alloc::boxed::Box<EncodedVerifyingKey<P>>;
+#[cfg(not(feature = "alloc"))]
+type PublicKeyBytes<P> = EncodedVerifyingKey<P>;
+
+fn derive_public_key<P: MlDsaParams>(seed: &ml_dsa::Seed) -> PublicKeyBytes<P> {
+    let key = ml_dsa::SigningKey::<P>::from_seed(seed);
+    #[cfg(feature = "alloc")]
+    {
+        key.as_ref().encode().into()
+    }
+    #[cfg(not(feature = "alloc"))]
+    {
+        signature::Keypair::verifying_key(&key).encode()
+    }
+}
+
+const PREFIX: &[u8] = b"CompositeAlgorithmSignatures2025";
+const MLDSA87_P384_LABEL: &[u8] = b"COMPSIG-MLDSA87-ECDSA-P384-SHA512";
+// P-384 has the longest label. The context has a one-byte length, and SHA-512 produces 64 bytes.
+const MAX_MESSAGE_LEN: usize = PREFIX.len() + MLDSA87_P384_LABEL.len() + 1 + 255 + 64;
 
 /// The message representative shared by both components, and the label ML-DSA also uses as
 /// its FIPS 204 context. Each SSH algorithm defines its own key and signature encodings.
 struct CompositeMessage<'a> {
     label: &'a [u8],
-    bytes: Vec<u8>,
+    bytes: [u8; MAX_MESSAGE_LEN],
+    len: usize,
 }
 
 impl<'a> CompositeMessage<'a> {
     /// M' = prefix || label || len(ctx) || ctx || SHA512(message).
     fn new(label: &'a [u8], message: &[u8], ctx: &[u8]) -> Result<Self> {
-        const PREFIX: &[u8] = b"CompositeAlgorithmSignatures2025";
         let ctx_len = u8::try_from(ctx.len()).map_err(|_| Error::Crypto)?;
-        let digest = Sha512::digest(message);
-        let mut bytes =
-            Vec::with_capacity(PREFIX.len() + label.len() + 1 + ctx.len() + digest.len());
-        bytes.extend_from_slice(PREFIX);
-        bytes.extend_from_slice(label);
-        bytes.push(ctx_len);
-        bytes.extend_from_slice(ctx);
-        bytes.extend_from_slice(&digest);
-        Ok(Self { label, bytes })
+        let mut bytes = [0u8; MAX_MESSAGE_LEN];
+        let mut out = bytes.as_mut_slice();
+        out.write(PREFIX)?;
+        out.write(label)?;
+        out.write(&[ctx_len])?;
+        out.write(ctx)?;
+        out.write(&Sha512::digest(message))?;
+        let len = MAX_MESSAGE_LEN - out.len();
+        Ok(Self { label, bytes, len })
+    }
+
+    fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..self.len]
     }
 
     /// Sign with deterministic ML-DSA and the classical signer.
@@ -89,9 +119,11 @@ impl<'a> CompositeMessage<'a> {
         classical: &impl Signer<S>,
     ) -> Result<(ml_dsa::Signature<P>, S)> {
         let pq_sig = pq
-            .sign_deterministic(&self.bytes, self.label)
+            .sign_deterministic(self.as_bytes(), self.label)
             .map_err(|_| Error::Crypto)?;
-        let classical_sig = classical.try_sign(&self.bytes).map_err(|_| Error::Crypto)?;
+        let classical_sig = classical
+            .try_sign(self.as_bytes())
+            .map_err(|_| Error::Crypto)?;
         Ok((pq_sig, classical_sig))
     }
 
@@ -103,9 +135,11 @@ impl<'a> CompositeMessage<'a> {
         rng: &mut R,
     ) -> Result<(ml_dsa::Signature<P>, S)> {
         let pq_sig = pq
-            .sign_randomized(&self.bytes, self.label, rng)
+            .sign_randomized(self.as_bytes(), self.label, rng)
             .map_err(|_| Error::Crypto)?;
-        let classical_sig = classical.try_sign(&self.bytes).map_err(|_| Error::Crypto)?;
+        let classical_sig = classical
+            .try_sign(self.as_bytes())
+            .map_err(|_| Error::Crypto)?;
         Ok((pq_sig, classical_sig))
     }
 
@@ -117,11 +151,11 @@ impl<'a> CompositeMessage<'a> {
         classical_key: impl FnOnce() -> Result<V>,
         classical_sig: &S,
     ) -> Result<()> {
-        if !pq.verify_with_context(&self.bytes, self.label, pq_sig) {
+        if !pq.verify_with_context(self.as_bytes(), self.label, pq_sig) {
             return Err(Error::Signature);
         }
         classical_key()?
-            .verify(&self.bytes, classical_sig)
+            .verify(self.as_bytes(), classical_sig)
             .map_err(|_| Error::Signature)
     }
 }

@@ -143,7 +143,7 @@ mod composite;
 mod dot_ssh;
 #[cfg(feature = "ppk")]
 mod ppk;
-#[cfg(feature = "alloc")]
+#[cfg(any(feature = "alloc", feature = "unstable-mldsa"))]
 mod signature;
 #[cfg(feature = "alloc")]
 mod sshsig;
@@ -162,6 +162,8 @@ pub use encoding::{self, pem::LineEnding};
 
 #[cfg(feature = "std")]
 pub use crate::dot_ssh::DotSsh;
+#[cfg(any(feature = "alloc", feature = "unstable-mldsa"))]
+pub use crate::signature::{Signature, SigningKey};
 #[cfg(feature = "getrandom")]
 pub use cipher::cipher::common::getrandom;
 #[cfg(feature = "rand_core")]
@@ -173,12 +175,8 @@ pub use sha2;
 #[cfg(feature = "alloc")]
 pub use {
     crate::{
-        algorithm::AlgorithmName,
-        certificate::Certificate,
-        comment::Comment,
-        known_hosts::KnownHosts,
-        signature::{Signature, SigningKey},
-        sshsig::SshSig,
+        algorithm::AlgorithmName, certificate::Certificate, comment::Comment,
+        known_hosts::KnownHosts, sshsig::SshSig,
     },
     encoding::Mpint,
 };

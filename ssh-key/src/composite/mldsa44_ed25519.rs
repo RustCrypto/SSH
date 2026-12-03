@@ -5,8 +5,8 @@ mod keys;
 pub use keys::{MlDsa44Ed25519Keypair, MlDsa44Ed25519PrivateKey, MlDsa44Ed25519PublicKey};
 
 use super::CompositeMessage;
-use crate::{Error, Result, Signature};
-use alloc::vec::Vec;
+use crate::{Algorithm, Error, Result, Signature};
+use encoding::Writer;
 use ml_dsa::{EncodedSignature, MlDsa44};
 use rand_core::TryCryptoRng;
 use signature::{RandomizedSigner, Signer, Verifier};
@@ -16,28 +16,29 @@ const LABEL: &[u8] = b"COMPSIG-MLDSA44-Ed25519-SHA512";
 /// SSH encodes this pair as the raw ML-DSA signature followed by the raw Ed25519 signature.
 fn encode_signature(
     (pq, ed25519): (ml_dsa::Signature<MlDsa44>, ed25519_dalek::Signature),
-) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(MlDsa44Ed25519PublicKey::SIGNATURE_SIZE);
-    bytes.extend_from_slice(&pq.encode());
-    bytes.extend_from_slice(&ed25519.to_bytes());
-    bytes
+) -> Result<Signature> {
+    Signature::new_with(
+        Algorithm::MlDsa44Ed25519,
+        MlDsa44Ed25519PublicKey::SIGNATURE_SIZE,
+        |out| {
+            out.write(&pq.encode())?;
+            out.write(&ed25519.to_bytes())
+        },
+    )
 }
 
 impl MlDsa44Ed25519Keypair {
-    fn sign_with_ctx(&self, msg: &[u8], ctx: &[u8]) -> Result<Vec<u8>> {
+    fn sign_with_ctx(&self, msg: &[u8], ctx: &[u8]) -> Result<Signature> {
         let message = CompositeMessage::new(LABEL, msg, ctx)?;
         let pq = ml_dsa::SigningKey::<MlDsa44>::from_seed(&self.private.mldsa);
         let classical = ed25519_dalek::SigningKey::from(self.private.ed25519());
-        Ok(encode_signature(
-            message.sign(pq.expanded_key(), &classical)?,
-        ))
+        encode_signature(message.sign(pq.expanded_key(), &classical)?)
     }
 }
 
 impl Signer<Signature> for MlDsa44Ed25519Keypair {
     fn try_sign(&self, msg: &[u8]) -> signature::Result<Signature> {
-        let bytes = self.sign_with_ctx(msg, &[])?;
-        Ok(Signature::new(self.algorithm(), bytes)?)
+        Ok(self.sign_with_ctx(msg, &[])?)
     }
 }
 
@@ -51,10 +52,7 @@ impl RandomizedSigner<Signature> for MlDsa44Ed25519Keypair {
         let pq = ml_dsa::SigningKey::<MlDsa44>::from_seed(&self.private.mldsa);
         let classical = ed25519_dalek::SigningKey::from(self.private.ed25519());
         let signatures = message.sign_with_rng(pq.expanded_key(), &classical, rng)?;
-        Ok(Signature::new(
-            self.algorithm(),
-            encode_signature(signatures),
-        )?)
+        Ok(encode_signature(signatures)?)
     }
 }
 
@@ -125,8 +123,14 @@ mod tests {
     /// concatenation order and the seed split.
     #[test]
     fn kat_key_expansion() {
+        use encoding::Encode;
+
         assert_eq!(kat_keypair().public, kat_public_key());
-        assert_eq!(kat_public_key().to_bytes(), KAT_PK);
+        let mut encoded = [0; 4 + KAT_PK.len()];
+        kat_public_key()
+            .encode(&mut encoded.as_mut_slice())
+            .unwrap();
+        assert_eq!(&encoded[4..], KAT_PK);
     }
 
     #[test]
@@ -157,7 +161,7 @@ mod tests {
     #[test]
     fn kat_both_signature_components_must_verify() {
         let public = kat_public_key();
-        let mut mixed = KAT_S.to_vec();
+        let mut mixed: [u8; KAT_S.len()] = KAT_S.try_into().unwrap();
         let split = mixed.len() - ed25519_dalek::SIGNATURE_LENGTH;
         mixed[split..].copy_from_slice(&KAT_S_WITH_CONTEXT[split..]);
 
@@ -173,7 +177,7 @@ mod tests {
         // Digest of the deterministic signature produced by the original composite signer.
         let signature = kat_keypair().sign_with_ctx(KAT_M, &[]).unwrap();
         assert_eq!(
-            Sha256::digest(&signature).as_slice(),
+            Sha256::digest(signature.as_bytes()).as_slice(),
             hex_literal::hex!("911a3b7d12da493561f37234b0f21c2b3edf5d03c01d858a4dbb31ad85e60211")
         );
     }
@@ -189,7 +193,7 @@ mod tests {
 
             keypair
                 .public
-                .verify_with_ctx(KAT_M, ctx, &signature)
+                .verify_with_ctx(KAT_M, ctx, signature.as_bytes())
                 .expect("own signature should verify");
         }
     }
@@ -214,7 +218,7 @@ mod tests {
 
     #[test]
     fn tampered_message_is_rejected() {
-        let mut msg = KAT_M.to_vec();
+        let mut msg: [u8; KAT_M.len()] = KAT_M.try_into().unwrap();
         msg[0] ^= 1;
         assert!(kat_public_key().verify_with_ctx(&msg, &[], KAT_S).is_err());
     }
@@ -242,22 +246,22 @@ mod tests {
     fn wrong_encoded_length_is_rejected() {
         use encoding::{Decode, Encode, Reader as _};
 
-        let mut encoded = Vec::new();
-        KAT_PK.encode(&mut encoded).unwrap();
+        let mut encoded = [0; 4 + KAT_PK.len() + 1];
+        KAT_PK.encode(&mut encoded.as_mut_slice()).unwrap();
+
+        assert!(
+            MlDsa44Ed25519PublicKey::decode(
+                &mut encoded[..4 + KAT_PK.len()].into_decoder().unwrap()
+            )
+            .is_ok()
+        );
+
+        // Grow the length prefix to cover the trailing byte.
+        let len = u32::try_from(KAT_PK.len() + 1).unwrap();
+        encoded[..4].copy_from_slice(&len.to_be_bytes());
 
         assert!(
             MlDsa44Ed25519PublicKey::decode(&mut encoded.as_slice().into_decoder().unwrap())
-                .is_ok()
-        );
-
-        // Append a trailing byte and grow the length prefix to cover it.
-        let mut over_long = encoded.clone();
-        over_long.push(0);
-        let len = u32::try_from(KAT_PK.len() + 1).unwrap();
-        over_long[..4].copy_from_slice(&len.to_be_bytes());
-
-        assert!(
-            MlDsa44Ed25519PublicKey::decode(&mut over_long.as_slice().into_decoder().unwrap())
                 .is_err()
         );
     }

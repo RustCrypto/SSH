@@ -5,7 +5,7 @@
 
 #![cfg(all(feature = "unstable-mldsa", feature = "ed25519"))]
 
-use ssh_key::{Algorithm, HashAlg, PrivateKey, PublicKey};
+use ssh_key::{Algorithm, HashAlg, PrivateKey, PublicKey, encoding::Encode};
 
 #[cfg(feature = "alloc")]
 use ssh_key::Certificate;
@@ -41,7 +41,7 @@ fn decode_openssh_private_key() {
     assert_eq!(key.algorithm(), Algorithm::MlDsa44Ed25519);
 
     let keypair = key.key_data().mldsa44_ed25519().unwrap();
-    assert_eq!(keypair.public.to_bytes().len(), 1344);
+    assert_eq!(keypair.public.encoded_len().unwrap(), 4 + 1344);
     assert_eq!(keypair.private.to_bytes().len(), 64);
 }
 
@@ -62,15 +62,22 @@ fn public_key_matches_private_key() {
 #[test]
 fn encode_openssh_private_key() {
     let key = PrivateKey::from_openssh(OPENSSH_PRIVATE_1).unwrap();
-    let encoded = key.to_openssh(ssh_key::LineEnding::LF).unwrap();
-    assert_eq!(&*encoded, OPENSSH_PRIVATE_1);
+    let mut buf = [0; OPENSSH_PRIVATE_1.len()];
+    let encoded = key
+        .encode_openssh(ssh_key::LineEnding::LF, &mut buf)
+        .unwrap();
+    assert_eq!(PrivateKey::from_openssh(encoded).unwrap(), key);
+    #[cfg(feature = "alloc")] // Comments are retained when alloc is enabled.
+    assert_eq!(encoded, OPENSSH_PRIVATE_1);
 }
 
 #[test]
 fn encode_openssh_public_key() {
     let key = PublicKey::from_openssh(OPENSSH_PUBLIC_1).unwrap();
-    let encoded = key.to_openssh().unwrap();
-    // The fixture carries a trailing newline and a comment; compare trimmed.
+    let mut buf = [0; OPENSSH_PUBLIC_1.len()];
+    let encoded = key.encode_openssh(&mut buf).unwrap();
+    assert_eq!(PublicKey::from_openssh(encoded).unwrap(), key);
+    #[cfg(feature = "alloc")]
     assert_eq!(encoded.trim_end(), OPENSSH_PUBLIC_1.trim_end());
 }
 

@@ -1,11 +1,13 @@
 //! Keys for the ML-DSA-87 and ECDSA P-384 composite signature algorithm.
 
-use crate::{Algorithm, Error, Mpint, Result, signature::zero_pad_field_bytes};
-use alloc::boxed::Box;
+use crate::{
+    Algorithm, Error, Result,
+    composite::{PublicKeyBytes, derive_public_key},
+};
 use cipher::cipher::common::Generate;
 use core::fmt;
 use ctutils::{Choice, CtEq};
-use encoding::{CheckedSum, Decode, Decoder, Encode, Reader, Writer};
+use encoding::{CheckedSum, Decode, Decoder, Encode, MpintRef, Reader, Writer};
 use ml_dsa::{EncodedVerifyingKey, MlDsa87, Seed};
 use p384::elliptic_curve::sec1::ToSec1Point;
 use rand_core::CryptoRng;
@@ -17,7 +19,7 @@ const POINT_SIZE: usize = 97;
 /// ML-DSA-87 and ECDSA P-384 composite public key.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct MlDsa87P384PublicKey {
-    pub(super) mldsa: Box<EncodedVerifyingKey<MlDsa87>>,
+    pub(super) mldsa: PublicKeyBytes<MlDsa87>,
     pub(super) p384: p384::Sec1Point,
 }
 
@@ -40,7 +42,7 @@ impl Decode for MlDsa87P384PublicKey {
             if reader.remaining_len() != Self::BYTE_SIZE {
                 return Err(encoding::Error::Length.into());
             }
-            let mut mldsa = Box::<EncodedVerifyingKey<MlDsa87>>::default();
+            let mut mldsa = PublicKeyBytes::<MlDsa87>::default();
             reader.read(mldsa.as_mut_slice())?;
             // Only an uncompressed SEC1 point has this length.
             let point = reader.read_prefixed(<[u8; POINT_SIZE]>::decode)?;
@@ -90,19 +92,14 @@ impl MlDsa87P384PrivateKey {
     /// Derive the composite public key.
     #[must_use]
     pub fn public_key(&self) -> MlDsa87P384PublicKey {
-        let pq = ml_dsa::SigningKey::<MlDsa87>::from_seed(&self.mldsa);
         MlDsa87P384PublicKey {
-            mldsa: Box::new(pq.as_ref().encode()),
+            mldsa: derive_public_key::<MlDsa87>(&self.mldsa),
             p384: self.p384.public_key().to_sec1_point(false),
         }
     }
 
     pub(crate) fn checkint_bytes(&self) -> &[u8] {
         self.mldsa.as_slice()
-    }
-
-    fn scalar_mpint(&self) -> encoding::Result<Zeroizing<Mpint>> {
-        Ok(Zeroizing::new(Mpint::from_bytes(&self.p384.to_bytes())?))
     }
 }
 
@@ -117,9 +114,8 @@ impl Decode for MlDsa87P384PrivateKey {
             if reader.remaining_len() > 4 + 1 + size_of::<p384::FieldBytes>() {
                 return Err(encoding::Error::Length.into());
             }
-            let d = Zeroizing::new(Mpint::decode(reader)?);
-            let bytes = zero_pad_field_bytes::<p384::FieldBytes>(d.as_bytes())
-                .ok_or(encoding::Error::Length)?;
+            let mut bytes = Zeroizing::new(p384::FieldBytes::default());
+            reader.read_mpint_bytes(&mut bytes)?;
             let p384 = p384::SecretKey::from_bytes(&bytes).map_err(|_| Error::Crypto)?;
             Ok(Self::new(mldsa, p384))
         })
@@ -128,11 +124,18 @@ impl Decode for MlDsa87P384PrivateKey {
 
 impl Encode for MlDsa87P384PrivateKey {
     fn encoded_len(&self) -> encoding::Result<usize> {
-        [4, size_of::<Seed>(), self.scalar_mpint()?.encoded_len()?].checked_sum()
+        let bytes = Zeroizing::new(self.p384.to_bytes());
+        [
+            4,
+            size_of::<Seed>(),
+            MpintRef::from_bytes(&bytes)?.encoded_len()?,
+        ]
+        .checked_sum()
     }
 
     fn encode(&self, writer: &mut impl Writer) -> encoding::Result<()> {
-        let d = self.scalar_mpint()?;
+        let bytes = Zeroizing::new(self.p384.to_bytes());
+        let d = MpintRef::from_bytes(&bytes)?;
         [size_of::<Seed>(), d.encoded_len()?]
             .checked_sum()?
             .encode(writer)?;

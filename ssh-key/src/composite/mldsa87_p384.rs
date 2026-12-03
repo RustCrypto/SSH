@@ -4,28 +4,35 @@ mod keys;
 
 pub use keys::{MlDsa87P384Keypair, MlDsa87P384PrivateKey, MlDsa87P384PublicKey};
 
-use super::CompositeMessage;
+use super::{CompositeMessage, MLDSA87_P384_LABEL as LABEL};
 use crate::{
     Algorithm, Error, Result, Signature,
     signature::{encode_ecdsa_components, p384_signature_from_openssh_bytes},
 };
-use alloc::vec::Vec;
+use encoding::Writer;
 use ml_dsa::{EncodedSignature, MlDsa87};
 use p384::ecdsa;
 use rand_core::TryCryptoRng;
 use signature::{RandomizedSigner, Signer, Verifier};
 
-const LABEL: &[u8] = b"COMPSIG-MLDSA87-ECDSA-P384-SHA512";
+impl MlDsa87P384PublicKey {
+    // Each signature mpint has a four-byte length and at most one sign byte.
+    pub(crate) const MAX_SIGNATURE_SIZE: usize =
+        size_of::<EncodedSignature<MlDsa87>>() + 2 * (4 + 1 + size_of::<p384::FieldBytes>());
+}
 
 fn encode_signature(
     (pq, classical): (ml_dsa::Signature<MlDsa87>, ecdsa::Signature),
 ) -> Result<Signature> {
-    // Each mpint has a four-byte length and at most one sign byte.
-    let mut bytes = Vec::with_capacity(size_of::<EncodedSignature<MlDsa87>>() + 2 * (4 + 1 + 48));
-    bytes.extend_from_slice(&pq.encode());
     let (r, s) = classical.split_bytes();
-    encode_ecdsa_components(&mut bytes, &r, &s)?;
-    Signature::new(Algorithm::MlDsa87P384, bytes)
+    Signature::new_with(
+        Algorithm::MlDsa87P384,
+        MlDsa87P384PublicKey::MAX_SIGNATURE_SIZE,
+        |out| {
+            out.write(&pq.encode())?;
+            encode_ecdsa_components(out, &r, &s)
+        },
+    )
 }
 
 impl Signer<Signature> for MlDsa87P384Keypair {

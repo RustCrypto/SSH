@@ -763,7 +763,7 @@ impl PrivateKey {
 
         // Serialize comment
         #[cfg(not(feature = "alloc"))]
-        b"".encode(writer)?;
+        "".encode(writer)?;
         #[cfg(feature = "alloc")]
         self.comment().encode(writer)?;
 
@@ -787,7 +787,7 @@ impl PrivateKey {
         debug_assert!(!self.is_encrypted(), "called on encrypted key");
 
         #[cfg(not(feature = "alloc"))]
-        let comment_len = 0;
+        let comment_len = "".encoded_len()?;
         #[cfg(feature = "alloc")]
         let comment_len = self.comment().encoded_len()?;
 

@@ -432,7 +432,7 @@ impl EcdsaCurve {
     }
 
     /// Get the number of bytes needed to encode a field element for this curve.
-    #[cfg(feature = "alloc")]
+    #[cfg(any(feature = "alloc", feature = "unstable-mldsa"))]
     pub(crate) const fn field_size(self) -> usize {
         match self {
             EcdsaCurve::NistP256 => 32,
