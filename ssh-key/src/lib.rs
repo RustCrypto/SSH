@@ -141,8 +141,6 @@ mod comment;
 mod composite;
 #[cfg(feature = "std")]
 mod dot_ssh;
-#[cfg(feature = "unstable-mldsa-eddsa")]
-mod mldsa;
 #[cfg(feature = "ppk")]
 mod ppk;
 #[cfg(feature = "alloc")]

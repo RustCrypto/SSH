@@ -1,41 +1,92 @@
-//! `draft-ietf-sshm-composite-sigs` instantiated for ML-DSA-44 ([FIPS204]) and Ed25519 ([RFC8032]).
+//! ML-DSA-44/Ed25519 composite keys and signatures.
 
-use super::{
-    Classical, PostQuantum, classical::Ed25519Classical, composite_key,
-    postquantum::MlDsa44PostQuantum,
-};
-use crate::{Algorithm, Error, Result, private::Ed25519PrivateKey, public::Ed25519PublicKey};
+mod keys;
+
+pub use keys::{MlDsa44Ed25519Keypair, MlDsa44Ed25519PrivateKey, MlDsa44Ed25519PublicKey};
+
+use super::CompositeMessage;
+use crate::{Error, Result, Signature};
 use alloc::vec::Vec;
-use core::fmt;
-use ctutils::CtEq;
-use encoding::{CheckedSum, Decode, Encode, Reader, Writer};
+use ml_dsa::{EncodedSignature, MlDsa44};
+use rand_core::TryCryptoRng;
+use signature::{RandomizedSigner, Signer, Verifier};
 
-composite_key! {
-    label = b"COMPSIG-MLDSA44-Ed25519-SHA512",
-    algorithm = Algorithm::MlDsa44Ed25519,
-    postquantum = MlDsa44PostQuantum,
-    postquantum_name = mldsa,
-    classical = Ed25519Classical,
-    classical_name = ed25519,
-    classical_public = Ed25519PublicKey,
-    classical_private = Ed25519PrivateKey,
+const LABEL: &[u8] = b"COMPSIG-MLDSA44-Ed25519-SHA512";
 
-    /// MLDSA44-Ed25519-SHA512 composite public key.
-    ///
-    /// Encoded as `mldsa_pk (1312) || ed25519_pk (32)`.
-    public_key = MlDsa44Ed25519PublicKey,
+/// SSH encodes this pair as the raw ML-DSA signature followed by the raw Ed25519 signature.
+fn encode_signature(
+    (pq, ed25519): (ml_dsa::Signature<MlDsa44>, ed25519_dalek::Signature),
+) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(MlDsa44Ed25519PublicKey::SIGNATURE_SIZE);
+    bytes.extend_from_slice(&pq.encode());
+    bytes.extend_from_slice(&ed25519.to_bytes());
+    bytes
+}
 
-    /// MLDSA44-Ed25519-SHA512 composite private key.
-    ///
-    /// This is the seed representation: `mldsa_seed (32) || ed25519_seed (32)`. Both components are
-    /// re-expanded from these seeds on demand.
-    private_key = MlDsa44Ed25519PrivateKey,
+impl MlDsa44Ed25519Keypair {
+    fn sign_with_ctx(&self, msg: &[u8], ctx: &[u8]) -> Result<Vec<u8>> {
+        let message = CompositeMessage::new(LABEL, msg, ctx)?;
+        let pq = ml_dsa::SigningKey::<MlDsa44>::from_seed(&self.private.mldsa);
+        let classical = ed25519_dalek::SigningKey::from(self.private.ed25519());
+        Ok(encode_signature(
+            message.sign(pq.expanded_key(), &classical)?,
+        ))
+    }
+}
 
-    /// MLDSA44-Ed25519-SHA512 composite private/public keypair.
-    ///
-    /// The SSH encoding is the [`MlDsa44Ed25519PublicKey`] followed by the 64-byte seed pair
-    /// encoded as an SSH `string`.
-    keypair = MlDsa44Ed25519Keypair,
+impl Signer<Signature> for MlDsa44Ed25519Keypair {
+    fn try_sign(&self, msg: &[u8]) -> signature::Result<Signature> {
+        let bytes = self.sign_with_ctx(msg, &[])?;
+        Ok(Signature::new(self.algorithm(), bytes)?)
+    }
+}
+
+impl RandomizedSigner<Signature> for MlDsa44Ed25519Keypair {
+    fn try_sign_with_rng<R: TryCryptoRng + ?Sized>(
+        &self,
+        rng: &mut R,
+        msg: &[u8],
+    ) -> signature::Result<Signature> {
+        let message = CompositeMessage::new(LABEL, msg, &[])?;
+        let pq = ml_dsa::SigningKey::<MlDsa44>::from_seed(&self.private.mldsa);
+        let classical = ed25519_dalek::SigningKey::from(self.private.ed25519());
+        let signatures = message.sign_with_rng(pq.expanded_key(), &classical, rng)?;
+        Ok(Signature::new(
+            self.algorithm(),
+            encode_signature(signatures),
+        )?)
+    }
+}
+
+impl MlDsa44Ed25519PublicKey {
+    fn verify_with_ctx(&self, msg: &[u8], ctx: &[u8], bytes: &[u8]) -> Result<()> {
+        if bytes.len() != Self::SIGNATURE_SIZE {
+            return Err(Error::Signature);
+        }
+
+        let message = CompositeMessage::new(LABEL, msg, ctx)?;
+        let (pq_sig, ed25519_sig) = bytes.split_at(size_of::<EncodedSignature<MlDsa44>>());
+        let pq_sig =
+            ml_dsa::Signature::<MlDsa44>::try_from(pq_sig).map_err(|_| Error::Signature)?;
+        let ed25519_sig =
+            ed25519_dalek::Signature::from_slice(ed25519_sig).map_err(|_| Error::Signature)?;
+        let pq = ml_dsa::VerifyingKey::<MlDsa44>::decode(&self.mldsa);
+        message.verify(
+            &pq,
+            &pq_sig,
+            || ed25519_dalek::VerifyingKey::try_from(self.ed25519()),
+            &ed25519_sig,
+        )
+    }
+}
+
+impl Verifier<Signature> for MlDsa44Ed25519PublicKey {
+    fn verify(&self, msg: &[u8], signature: &Signature) -> signature::Result<()> {
+        if signature.algorithm() != self.algorithm() {
+            return Err(Error::Signature.into());
+        }
+        Ok(self.verify_with_ctx(msg, &[], signature.as_bytes())?)
+    }
 }
 
 #[cfg(test)]
@@ -61,24 +112,13 @@ mod tests {
             .expect("KAT private key should expand")
     }
 
-    /// The composite sizes must be the sum of the two components' sizes, in both directions.
+    /// The published vectors pin the encoded key and signature lengths.
     #[test]
     fn kat_sizes() {
         assert_eq!(MlDsa44Ed25519PublicKey::BYTE_SIZE, KAT_PK.len());
         assert_eq!(MlDsa44Ed25519PrivateKey::BYTE_SIZE, KAT_SK.len());
         assert_eq!(MlDsa44Ed25519PublicKey::SIGNATURE_SIZE, KAT_S.len());
         assert_eq!(KAT_S_WITH_CONTEXT.len(), KAT_S.len());
-
-        assert_eq!(
-            MlDsa44Ed25519PublicKey::BYTE_SIZE,
-            <MlDsa44PostQuantum as PostQuantum>::PUBLIC_KEY_SIZE
-                + <Ed25519Classical as Classical>::PUBLIC_KEY_SIZE
-        );
-        assert_eq!(
-            MlDsa44Ed25519PrivateKey::BYTE_SIZE,
-            <MlDsa44PostQuantum as PostQuantum>::PRIVATE_KEY_SIZE
-                + <Ed25519Classical as Classical>::PRIVATE_KEY_SIZE
-        );
     }
 
     /// Expanding the two seeds must reproduce the published public key exactly. This pins the
@@ -111,6 +151,30 @@ mod tests {
             public
                 .verify_with_ctx(KAT_M, &[], KAT_S_WITH_CONTEXT)
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn kat_both_signature_components_must_verify() {
+        let public = kat_public_key();
+        let mut mixed = KAT_S.to_vec();
+        let split = mixed.len() - ed25519_dalek::SIGNATURE_LENGTH;
+        mixed[split..].copy_from_slice(&KAT_S_WITH_CONTEXT[split..]);
+
+        // Only ML-DSA is valid with an empty context. Only Ed25519 is valid with KAT_CTX.
+        assert!(public.verify_with_ctx(KAT_M, &[], &mixed).is_err());
+        assert!(public.verify_with_ctx(KAT_M, KAT_CTX, &mixed).is_err());
+    }
+
+    #[test]
+    fn deterministic_ssh_signature_is_stable() {
+        use sha2::{Digest, Sha256};
+
+        // Digest of the deterministic signature produced by the original composite signer.
+        let signature = kat_keypair().sign_with_ctx(KAT_M, &[]).unwrap();
+        assert_eq!(
+            Sha256::digest(&signature).as_slice(),
+            hex_literal::hex!("911a3b7d12da493561f37234b0f21c2b3edf5d03c01d858a4dbb31ad85e60211")
         );
     }
 
@@ -176,7 +240,7 @@ mod tests {
     /// truncated to the first [`MlDsa44Ed25519PublicKey::BYTE_SIZE`] bytes.
     #[test]
     fn wrong_encoded_length_is_rejected() {
-        use encoding::{Encode, Reader as _};
+        use encoding::{Decode, Encode, Reader as _};
 
         let mut encoded = Vec::new();
         KAT_PK.encode(&mut encoded).unwrap();
