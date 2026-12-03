@@ -79,6 +79,8 @@
 //! Decoding accepts redundant leading zeros like OpenSSH, subject to a 2049-byte wire limit
 //! (the extra byte must be zero). Encoding always produces the canonical representation.
 //! The byte APIs use unsigned magnitudes without sign padding or the length prefix.
+//! Use [`MpintRef`] to encode a borrowed magnitude and [`Decoder::read_mpint_bytes`] to decode
+//! into caller-provided storage.
 //!
 //! By convention, a number that is used in modular computations in
 //! `Z_n` SHOULD be represented in the range `0 <= x < n`.
@@ -184,7 +186,6 @@ mod decoder;
 mod encode;
 mod error;
 mod label;
-#[cfg(feature = "alloc")]
 mod mpint;
 mod reader;
 mod writer;
@@ -201,6 +202,7 @@ pub use crate::{
     encode::Encode,
     error::{Error, Result},
     label::{Label, LabelError},
+    mpint::MpintRef,
     reader::Reader,
     writer::Writer,
 };

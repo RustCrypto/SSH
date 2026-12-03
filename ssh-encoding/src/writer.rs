@@ -21,6 +21,16 @@ pub trait Writer: Sized {
     fn write(&mut self, bytes: &[u8]) -> Result<()>;
 }
 
+/// Write into a caller-provided buffer, advancing the slice past the written bytes.
+impl Writer for &mut [u8] {
+    fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        self.split_off_mut(..bytes.len())
+            .ok_or(crate::Error::Length)?
+            .copy_from_slice(bytes);
+        Ok(())
+    }
+}
+
 #[cfg(feature = "alloc")]
 impl Writer for Vec<u8> {
     fn write(&mut self, bytes: &[u8]) -> Result<()> {

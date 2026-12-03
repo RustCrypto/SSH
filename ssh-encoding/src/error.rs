@@ -31,7 +31,6 @@ pub enum Error {
     Length,
 
     /// `mpint` encoding errors.
-    #[cfg(feature = "alloc")]
     MpintEncoding,
 
     /// Maximum decoding nesting depth exceeded.
@@ -79,7 +78,6 @@ impl fmt::Display for Error {
             Error::Failed => write!(f, "decoder previously failed"),
             Error::Label(err) => write!(f, "{}", err),
             Error::Length => write!(f, "length invalid"),
-            #[cfg(feature = "alloc")]
             Error::MpintEncoding => write!(f, "`mpint` encoding invalid"),
             Error::NestingDepth => write!(f, "maximum nesting depth exceeded"),
             Error::Overflow => write!(f, "internal overflow error"),
