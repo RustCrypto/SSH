@@ -73,8 +73,11 @@ rsa = ["dep:rsa", "alloc", "encoding/bigint", "rand_core", "sha2"]
 sha1 = ["dep:sha1"]
 sha2 = ["dep:sha2"]
 tdes = ["cipher/tdes", "encryption"]
-# MLDSA44-Ed25519-SHA512 composite signatures from draft-ietf-sshm-composite-sigs-01
-unstable-mldsa-eddsa = ["dep:ml-dsa", "ml-dsa/rand_core", "ed25519", "alloc", "rand_core", "signature/rand_core"]
+
+# Composite signatures from draft-ietf-sshm-composite-sigs-01
+unstable-mldsa = ["dep:ml-dsa", "ml-dsa/rand_core", "alloc", "rand_core", "sha2", "signature/rand_core"]
+unstable-mldsa-ed25519 = ["unstable-mldsa", "ed25519"]
+unstable-mldsa-p384 = ["unstable-mldsa", "p384"]
 
 [lints]
 workspace = true

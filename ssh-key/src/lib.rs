@@ -137,7 +137,7 @@ mod kdf;
 
 #[cfg(feature = "alloc")]
 mod comment;
-#[cfg(feature = "unstable-mldsa-eddsa")]
+#[cfg(feature = "unstable-mldsa")]
 mod composite;
 #[cfg(feature = "std")]
 mod dot_ssh;
