@@ -46,12 +46,7 @@ const ED25519_SIGNATURE_SIZE: usize = 64;
 const SK_SIGNATURE_TRAILER_SIZE: usize = 5; // flags(u8), counter(u32)
 const SK_ED25519_SIGNATURE_SIZE: usize = ED25519_SIGNATURE_SIZE + SK_SIGNATURE_TRAILER_SIZE;
 #[cfg(feature = "unstable-mldsa-eddsa")]
-const MLDSA44_SIGNATURE_SIZE: usize = 2420;
-#[cfg(feature = "unstable-mldsa-eddsa")]
-const MLDSA44_ED25519_SIGNATURE_SIZE: usize = MLDSA44_SIGNATURE_SIZE + ED25519_SIGNATURE_SIZE;
-
-#[cfg(feature = "unstable-mldsa-eddsa")]
-const _: () = assert!(MLDSA44_ED25519_SIGNATURE_SIZE == MlDsa44Ed25519PublicKey::SIGNATURE_SIZE);
+const MLDSA44_ED25519_SIGNATURE_SIZE: usize = MlDsa44Ed25519PublicKey::SIGNATURE_SIZE;
 
 /// Trait for signing keys which produce a [`Signature`].
 ///
