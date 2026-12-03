@@ -123,8 +123,10 @@ pub use crate::{
     },
 };
 
-#[cfg(feature = "unstable-mldsa-eddsa")]
+#[cfg(all(feature = "unstable-mldsa", feature = "ed25519"))]
 pub use crate::composite::{MlDsa44Ed25519Keypair, MlDsa44Ed25519PrivateKey};
+#[cfg(all(feature = "unstable-mldsa", feature = "p384"))]
+pub use crate::composite::{MlDsa87P384Keypair, MlDsa87P384PrivateKey};
 
 #[cfg(feature = "ecdsa")]
 pub use self::ecdsa::{EcdsaKeypair, EcdsaPrivateKey};
@@ -632,8 +634,10 @@ impl PrivateKey {
             Algorithm::Rsa { .. } => {
                 KeypairData::from(RsaKeypair::random(rng, DEFAULT_RSA_KEY_SIZE)?)
             }
-            #[cfg(feature = "unstable-mldsa-eddsa")]
+            #[cfg(all(feature = "unstable-mldsa", feature = "ed25519"))]
             Algorithm::MlDsa44Ed25519 => KeypairData::from(MlDsa44Ed25519Keypair::random(rng)?),
+            #[cfg(all(feature = "unstable-mldsa", feature = "p384"))]
+            Algorithm::MlDsa87P384 => KeypairData::from(MlDsa87P384Keypair::random(rng)),
             _ => return Err(Error::AlgorithmUnknown),
         };
         let public_key = public::KeyData::try_from(&key_data)?;
@@ -1014,9 +1018,18 @@ impl From<RsaKeypair> for PrivateKey {
     }
 }
 
-#[cfg(feature = "unstable-mldsa-eddsa")]
+#[cfg(all(feature = "unstable-mldsa", feature = "ed25519"))]
 impl From<MlDsa44Ed25519Keypair> for PrivateKey {
     fn from(keypair: MlDsa44Ed25519Keypair) -> PrivateKey {
+        KeypairData::from(keypair)
+            .try_into()
+            .expect(CONVERSION_ERROR_MSG)
+    }
+}
+
+#[cfg(all(feature = "unstable-mldsa", feature = "p384"))]
+impl From<MlDsa87P384Keypair> for PrivateKey {
+    fn from(keypair: MlDsa87P384Keypair) -> PrivateKey {
         KeypairData::from(keypair)
             .try_into()
             .expect(CONVERSION_ERROR_MSG)

@@ -24,13 +24,33 @@
 //! signature   (2484) = mldsa_sig  (2420) || ed25519_sig  (64)
 //! ```
 //!
+//! For `ssh-mldsa87-p384`, ML-DSA-87 uses `COMPSIG-MLDSA87-ECDSA-P384-SHA512` as its label
+//! and FIPS 204 context. ECDSA signs `M'` with P-384 and SHA-384. The uncompressed SEC1 point
+//! `Q` has its own SSH string length prefix. The private scalar and both ECDSA signature
+//! components use SSH `mpint` encoding.
+//!
+//! ```text
+//! public key  = mldsa_pk   (2592) || string Q
+//! private key = mldsa_seed   (32) || mpint d
+//! signature   = mldsa_sig  (4627) || mpint r || mpint s
+//! ```
+//!
 //! [draft-ietf-sshm-composite-sigs]: https://www.ietf.org/archive/id/draft-ietf-sshm-composite-sigs-01.html
 
-mod mldsa44_ed25519;
+#[cfg(not(any(feature = "ed25519", feature = "p384")))]
+compile_error!("the `unstable-mldsa` feature requires `ed25519` or `p384`");
 
+#[cfg(feature = "ed25519")]
+mod mldsa44_ed25519;
+#[cfg(feature = "p384")]
+mod mldsa87_p384;
+
+#[cfg(feature = "ed25519")]
 pub use mldsa44_ed25519::{
     MlDsa44Ed25519Keypair, MlDsa44Ed25519PrivateKey, MlDsa44Ed25519PublicKey,
 };
+#[cfg(feature = "p384")]
+pub use mldsa87_p384::{MlDsa87P384Keypair, MlDsa87P384PrivateKey, MlDsa87P384PublicKey};
 
 use crate::{Error, Result};
 use alloc::vec::Vec;

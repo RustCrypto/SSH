@@ -12,14 +12,14 @@ use {
 
 /// Number of `mldsa44_ed25519` example keys, which only parse when the
 /// algorithm is enabled.
-#[cfg(feature = "unstable-mldsa-eddsa")]
+#[cfg(all(feature = "unstable-mldsa", feature = "ed25519"))]
 const MLDSA_EDDSA_PRIVATE_KEYS: usize = 3;
-#[cfg(not(feature = "unstable-mldsa-eddsa"))]
+#[cfg(not(all(feature = "unstable-mldsa", feature = "ed25519")))]
 const MLDSA_EDDSA_PRIVATE_KEYS: usize = 0;
 
-#[cfg(feature = "unstable-mldsa-eddsa")]
+#[cfg(all(feature = "unstable-mldsa", feature = "ed25519"))]
 const MLDSA_EDDSA_PUBLIC_KEYS: usize = 1;
-#[cfg(not(feature = "unstable-mldsa-eddsa"))]
+#[cfg(not(all(feature = "unstable-mldsa", feature = "ed25519")))]
 const MLDSA_EDDSA_PUBLIC_KEYS: usize = 0;
 
 /// Open `.ssh` using the `test/examples`.

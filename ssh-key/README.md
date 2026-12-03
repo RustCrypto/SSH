@@ -50,7 +50,7 @@ methods with a type that implements `AssociatedHashAlg`.
   - [x] OpenSSH certificate authority (CA) support i.e. cert builder/signer
 - [x] Private key encryption/decryption (`bcrypt-pbkdf` + `aes256-ctr` only)
 - [x] Private key generation support: DSA, Ed25519, ECDSA (P-256/P-384/P-521),
-      RSA, and MLDSA44-Ed25519
+      RSA, MLDSA44-Ed25519, and MLDSA87-P384
 - [x] FIDO/U2F key support (`sk-*`) as specified in [PROTOCOL.u2f]
 - [x] Fingerprint support
   - [x] "randomart" fingerprint visualizations
@@ -81,7 +81,8 @@ methods with a type that implements `AssociatedHashAlg`.
 | `ssh‑rsa`                            | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅     | `rsa`     | `alloc`  |
 | `sk‑ecdsa‑sha2‑nistp256@openssh.com` | ✅     | ✅     | ✅   | ⛔     | ⛔️   | ✅️     | ⛔        | `alloc`  |
 | `sk‑ssh‑ed25519@openssh.com`         | ✅     | ✅     | ✅   | ⛔     | ⛔️   | ✅️️     | `ed25519` | `alloc`  |
-| `ssh‑mldsa44‑ed25519`                | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `unstable-mldsa-eddsa` | `alloc`  |
+| `ssh‑mldsa44‑ed25519`                | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `unstable-mldsa-ed25519` | `alloc`  |
+| `ssh‑mldsa87‑p384`                   | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `unstable-mldsa-p384` | `alloc`  |
 
 By default *no SSH signature algorithms are enabled* and you will get an
 `Error::AlgorithmUnsupported` error if you try to use them.
@@ -92,6 +93,11 @@ chart above (e.g. `p256`, `rsa`) in order to use cryptographic functionality.
 The "Feature" column lists the name of `ssh-key` crate features which can
 be enabled to provide full support for the "Keygen", "Sign", and "Verify"
 functionality for a particular SSH key algorithm.
+
+`unstable-mldsa` enables the SSH composite for each enabled curve and requires
+at least one of `ed25519` or `p384`. The `unstable-mldsa-ed25519` and
+`unstable-mldsa-p384` features enable the corresponding pair. For example,
+`crypto` together with `unstable-mldsa` enables both composites.
 
 ## License
 

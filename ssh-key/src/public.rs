@@ -27,8 +27,10 @@ pub use self::{
 #[cfg(feature = "ecdsa")]
 pub use self::{ecdsa::EcdsaPublicKey, sk::SkEcdsaSha2NistP256};
 
-#[cfg(feature = "unstable-mldsa-eddsa")]
+#[cfg(all(feature = "unstable-mldsa", feature = "ed25519"))]
 pub use crate::composite::MlDsa44Ed25519PublicKey;
+#[cfg(all(feature = "unstable-mldsa", feature = "p384"))]
+pub use crate::composite::MlDsa87P384PublicKey;
 
 pub(crate) use self::ssh_format::SshFormat;
 
@@ -454,9 +456,16 @@ impl From<Ed25519PublicKey> for PublicKey {
     }
 }
 
-#[cfg(feature = "unstable-mldsa-eddsa")]
+#[cfg(all(feature = "unstable-mldsa", feature = "ed25519"))]
 impl From<MlDsa44Ed25519PublicKey> for PublicKey {
     fn from(public_key: MlDsa44Ed25519PublicKey) -> PublicKey {
+        KeyData::from(public_key).into()
+    }
+}
+
+#[cfg(all(feature = "unstable-mldsa", feature = "p384"))]
+impl From<MlDsa87P384PublicKey> for PublicKey {
+    fn from(public_key: MlDsa87P384PublicKey) -> PublicKey {
         KeyData::from(public_key).into()
     }
 }
