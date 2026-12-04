@@ -10,19 +10,18 @@ fn check_backends<T>(bytes: &[u8], expected: Result<T, Error>)
 where
     T: Decode<Error = Error> + core::fmt::Debug + Eq,
 {
-    let mut decoder = Decoder::new(bytes).unwrap();
+    let mut decoder = Decoder::from_bytes(bytes).unwrap();
     let result = T::decode(&mut decoder).and_then(|value| decoder.finish(value));
     assert_eq!(result, expected);
 
     #[cfg(feature = "base64")]
     {
         use base64ct::{Base64, Encoding};
-        use ssh_encoding::Base64Reader;
+        use ssh_encoding::Base64Decoder;
 
         let mut buffer = [0; 256];
         let base64 = Base64::encode(bytes, &mut buffer).expect("test input fits in buffer");
-        let reader = Base64Reader::new(base64.as_bytes()).expect("valid Base64 test input");
-        let mut decoder: Decoder<_> = reader.into_decoder().unwrap();
+        let mut decoder: Base64Decoder<'_> = Decoder::from_base64(base64).unwrap();
         let result = T::decode(&mut decoder).and_then(|value| decoder.finish(value));
         assert_eq!(result, expected);
     }
@@ -54,6 +53,18 @@ where
         let result = PemValue::<T>::decode_pem(pem).map(|value| value.0);
         assert_eq!(result, expected);
     }
+}
+
+#[cfg(feature = "pem")]
+#[test]
+fn pem_decoder_reads_label_and_wrapped_body() {
+    use ssh_encoding::PemDecoder;
+
+    let pem = b"-----BEGIN TEST-----\nAAAA\nKg==\n-----END TEST-----\n";
+    let mut decoder: PemDecoder<'_> = Decoder::from_pem(pem).unwrap();
+    assert_eq!(decoder.pem_label(), "TEST");
+    let value = u32::decode(&mut decoder).unwrap();
+    assert_eq!(decoder.finish(value), Ok(42));
 }
 
 #[test]

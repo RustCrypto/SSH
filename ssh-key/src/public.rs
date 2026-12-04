@@ -36,7 +36,7 @@ pub(crate) use self::ssh_format::SshFormat;
 
 use crate::{Algorithm, Error, Result};
 use core::str::{self, FromStr};
-use encoding::{Base64Reader, Decode, Decoder, Reader};
+use encoding::{Decode, Decoder, Reader};
 
 #[cfg(feature = "alloc")]
 use {
@@ -137,7 +137,7 @@ impl PublicKey {
     /// Returns [`Error::Encoding`] in the event of an encoding error.
     pub fn from_openssh(public_key: &str) -> Result<Self> {
         let encapsulation = SshFormat::decode(public_key.trim_end().as_bytes())?;
-        let mut reader = Decoder::new(Base64Reader::new(encapsulation.base64_data)?)?;
+        let mut reader = Decoder::from_base64(encapsulation.base64_data)?;
         let key_data = KeyData::decode(&mut reader)?;
 
         // Verify that the algorithm in the Base64-encoded data matches the text
@@ -159,7 +159,7 @@ impl PublicKey {
     /// # Errors
     /// Returns [`Error::Encoding`] in the event of an encoding error.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let mut reader = Decoder::new(bytes)?;
+        let mut reader = Decoder::from_bytes(bytes)?;
         let key_data = KeyData::decode(&mut reader)?;
         Ok(reader.finish(key_data.into())?)
     }

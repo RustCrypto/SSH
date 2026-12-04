@@ -278,7 +278,7 @@ impl PrivateKey {
     /// # Errors
     /// Returns [`Error::Encoding`] in the event of an encoding error.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let mut reader = Decoder::new(bytes)?;
+        let mut reader = Decoder::from_bytes(bytes)?;
         let private_key = Self::decode(&mut reader)?;
         Ok(reader.finish(private_key)?)
     }
@@ -476,7 +476,7 @@ impl PrivateKey {
 
         #[allow(clippy::arithmetic_side_effects)] // block sizes are constants
         Self::decode_privatekey_comment_pair(
-            &mut (&**buffer).into_decoder()?,
+            &mut Decoder::from_bytes(&buffer)?,
             self.public_key.key_data.clone(),
             self.cipher.block_size(),
             self.cipher.block_size() - 1,

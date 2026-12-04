@@ -108,14 +108,14 @@ fn private_scalar_and_public_key_validation() {
     let pair = keypair([42; 32], scalar);
     let raw = encode(pair.private());
     assert_eq!(&raw[36..], &[0, 0, 0, 2, 0, 0x80]);
-    let decode = |bytes: &[u8]| MlDsa87P384PrivateKey::decode(&mut Decoder::new(bytes).unwrap());
+    let decode = |bytes: &[u8]| MlDsa87P384PrivateKey::decode(&mut Decoder::from_bytes(bytes)?);
     assert_eq!(decode(&raw).unwrap(), *pair.private());
     let mut zero = raw;
     zero[41] = 0;
     assert!(decode(&zero).is_err());
 
     let wire = encode(&KeypairData::from(pair));
-    let decode_key = |bytes: &[u8]| KeypairData::decode(&mut Decoder::new(bytes).unwrap());
+    let decode_key = |bytes: &[u8]| KeypairData::decode(&mut Decoder::from_bytes(bytes)?);
     let mut mismatched = wire.clone();
     *mismatched.last_mut().unwrap() = 0x81;
     assert!(decode_key(&mismatched).is_err());

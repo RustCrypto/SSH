@@ -454,7 +454,7 @@ impl<'de> Deserialize<'de> for SshSig {
             string.parse::<SshSig>().map_err(de::Error::custom)
         } else {
             let bytes = Vec::<u8>::deserialize(deserializer)?;
-            let mut decoder = bytes.as_slice().into_decoder().map_err(de::Error::custom)?;
+            let mut decoder = Decoder::from_bytes(&bytes).map_err(de::Error::custom)?;
             let sshsig = Self::decode(&mut decoder).map_err(de::Error::custom)?;
             decoder.finish(sshsig).map_err(de::Error::custom)
         }
