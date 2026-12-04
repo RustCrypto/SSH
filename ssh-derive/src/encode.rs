@@ -332,6 +332,7 @@ mod tests {
         let container_attributes = ContainerAttributes {
             discriminant_type: None,
             length_prefixed: false,
+            error_type: None,
         };
         let err = derive_for_variants(&container_attributes, iter::once(&variant), &enum_name)
             .unwrap_err();
@@ -348,6 +349,7 @@ mod tests {
         let container_attributes = ContainerAttributes {
             discriminant_type: Some(quote! { u8 }),
             length_prefixed: false,
+            error_type: None,
         };
         let err = derive_for_variants(&container_attributes, iter::once(&variant), &enum_name)
             .unwrap_err();
@@ -367,6 +369,7 @@ mod tests {
         let container_attributes = ContainerAttributes {
             discriminant_type: Some(quote! { u8 }),
             length_prefixed: false,
+            error_type: None,
         };
         let (length_arms, encode_arms) =
             derive_for_variants(&container_attributes, variants.iter(), &enum_name).unwrap();

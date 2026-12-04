@@ -215,3 +215,39 @@ fn derive_length_prefixed_usize_discriminant() {
         Err(Error::InvalidDiscriminant(0xabcd))
     );
 }
+
+#[test]
+fn derive_custom_decode_error() {
+    #[derive(Debug, PartialEq)]
+    struct MessageError(Error);
+
+    impl From<Error> for MessageError {
+        fn from(error: Error) -> Self {
+            Self(error)
+        }
+    }
+
+    #[derive(Debug, PartialEq, Decode, Encode)]
+    #[ssh(error = MessageError)]
+    #[repr(u8)]
+    enum Kind {
+        Data = 1,
+    }
+
+    #[derive(Debug, PartialEq, Decode, Encode)]
+    #[ssh(length_prefixed, error = MessageError)]
+    struct Message(#[ssh(length_prefixed)] Kind);
+
+    let decode = |bytes: &[u8]| Message::decode(&mut bytes.into_decoder().unwrap());
+    let mut bytes = [0, 0, 0, 5, 0, 0, 0, 1, 1];
+    let message = Message(Kind::Data);
+    assert_eq!(message.encode_vec().unwrap(), bytes);
+    assert_eq!(decode(&bytes), Ok(message));
+    assert_eq!(decode(&bytes[..8]), Err(MessageError(Error::Length)));
+
+    bytes[8] = 42;
+    assert_eq!(
+        decode(&bytes),
+        Err(MessageError(Error::InvalidDiscriminant(42)))
+    );
+}
