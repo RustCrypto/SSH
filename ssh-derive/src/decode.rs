@@ -1,33 +1,29 @@
-//! Support for deriving the `Decode` trait on structs.
+//! Support for deriving the `Decode` trait on structs and enums.
 
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{DataEnum, DataStruct, DeriveInput, spanned::Spanned};
+use syn::{DataEnum, DeriveInput, Ident, spanned::Spanned};
 
 use crate::attributes::{ContainerAttributes, FieldAttributes, validate_variant_attributes};
 
 pub(crate) fn try_derive_decode(input: DeriveInput) -> syn::Result<TokenStream> {
-    match input.data {
-        syn::Data::Struct(ref data) => try_derive_decode_for_struct(&input, data),
-        syn::Data::Enum(ref data) => try_derive_decode_for_enum(&input, data),
-        syn::Data::Union(_) => abort!(input.ident, "can't derive `Decode` on union types",),
-    }
-}
-
-fn try_derive_decode_for_struct(
-    input: &DeriveInput,
-    DataStruct { fields, .. }: &DataStruct,
-) -> syn::Result<TokenStream> {
-    let container_attributes = ContainerAttributes::try_from(input)?;
-    let struct_name = &input.ident;
-    let body = derive_for_fields(fields, quote! { Self })?;
-    let body = maybe_length_prefixed_result(container_attributes.length_prefixed, &body);
+    let attrs = ContainerAttributes::try_from(&input)?;
+    let name = &input.ident;
+    let body = match &input.data {
+        syn::Data::Struct(data) => derive_for_fields(&data.fields, quote! { Self })?,
+        syn::Data::Enum(data) => derive_for_enum(name, data, attrs.discriminant_type.as_ref())?,
+        syn::Data::Union(_) => abort!(name, "can't derive `Decode` on union types"),
+    };
+    let body = maybe_length_prefixed_result(attrs.length_prefixed, &body);
+    let error_type = attrs
+        .error_type
+        .unwrap_or_else(|| syn::parse_quote!(::ssh_encoding::Error));
     let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
 
     Ok(quote! {
         #[automatically_derived]
-        impl #impl_generics ::ssh_encoding::Decode for #struct_name #type_generics #where_clause {
-            type Error = ::ssh_encoding::Error;
+        impl #impl_generics ::ssh_encoding::Decode for #name #type_generics #where_clause {
+            type Error = #error_type;
 
             fn decode(reader: &mut ::ssh_encoding::Decoder<impl ::ssh_encoding::Reader>) -> ::core::result::Result<Self, Self::Error> {
                 #body
@@ -36,21 +32,17 @@ fn try_derive_decode_for_struct(
     })
 }
 
-fn try_derive_decode_for_enum(
-    input: &DeriveInput,
+fn derive_for_enum(
+    enum_name: &Ident,
     DataEnum { variants, .. }: &DataEnum,
+    discriminant_type: Option<&TokenStream>,
 ) -> syn::Result<TokenStream> {
-    let container_attributes = ContainerAttributes::try_from(input)?;
-    let enum_name = &input.ident;
-    let discriminant_type = container_attributes
-        .discriminant_type
-        .clone()
-        .ok_or_else(|| {
-            syn::Error::new(
-                input.ident.span(),
-                "enums must have a repr attribute to derive `Decode`",
-            )
-        })?;
+    let discriminant_type = discriminant_type.ok_or_else(|| {
+        syn::Error::new(
+            enum_name.span(),
+            "enums must have a repr attribute to derive `Decode`",
+        )
+    })?;
     let variant_branches = variants
         .iter()
         .map(|variant| {
@@ -70,27 +62,14 @@ fn try_derive_decode_for_enum(
             Ok(quote! { if discriminant == const { #discriminant } { #body } })
         })
         .collect::<syn::Result<Vec<_>>>()?;
-    let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
-
-    let body = quote! {
+    Ok(quote! {
         let discriminant = <#discriminant_type as ::ssh_encoding::Decode>::decode(reader)?;
         #(#variant_branches else)* {
-            return Err(::ssh_encoding::Error::InvalidDiscriminant(
-                ::core::convert::TryFrom::try_from(discriminant)
-                    .map_err(|_| ::ssh_encoding::Error::Overflow)?,
+            let discriminant = ::core::convert::TryFrom::try_from(discriminant)
+                .map_err(|_| ::ssh_encoding::Error::Overflow)?;
+            return Err(::core::convert::From::from(
+                ::ssh_encoding::Error::InvalidDiscriminant(discriminant),
             ));
-        }
-    };
-    let body = maybe_length_prefixed_result(container_attributes.length_prefixed, &body);
-
-    Ok(quote! {
-        #[automatically_derived]
-        impl #impl_generics ::ssh_encoding::Decode for #enum_name #type_generics #where_clause {
-            type Error = ::ssh_encoding::Error;
-
-            fn decode(reader: &mut ::ssh_encoding::Decoder<impl ::ssh_encoding::Reader>) -> ::core::result::Result<Self, Self::Error> {
-                #body
-            }
         }
     })
 }
@@ -137,7 +116,7 @@ fn maybe_length_prefixed_result(length_prefix: bool, body: &TokenStream) -> Toke
     if length_prefix {
         quote! {
             reader.read_prefixed(|reader| {
-                Ok::<_, ::ssh_encoding::Error>({#body})
+                Ok::<_, Self::Error>({#body})
             })
         }
     } else {
@@ -162,7 +141,7 @@ mod tests {
         let actual = maybe_length_prefixed_result(true, &quote! { () });
         let expected = quote! {
             reader.read_prefixed(|reader| {
-                Ok::<_, ::ssh_encoding::Error>({()})
+                Ok::<_, Self::Error>({()})
             })
         };
         assert_eq_tokens!(actual, expected);
@@ -264,7 +243,7 @@ mod tests {
     #[test]
     fn test_try_derive_decode_for_enum() {
         let input = syn::parse_quote! {
-            #[ssh(length_prefixed)]
+            #[ssh(length_prefixed, error = crate::Error)]
             #[repr(u8)]
             enum Foo {
                 A = 0,
@@ -275,20 +254,21 @@ mod tests {
         let expected = quote! {
             #[automatically_derived]
             impl ::ssh_encoding::Decode for Foo {
-                type Error = ::ssh_encoding::Error;
+                type Error = crate::Error;
 
                 fn decode(reader: &mut ::ssh_encoding::Decoder<impl ::ssh_encoding::Reader>) -> ::core::result::Result<Self, Self::Error> {
                     reader.read_prefixed(|reader| {
-                        Ok::<_, ::ssh_encoding::Error>({
+                        Ok::<_, Self::Error>({
                             let discriminant = <u8 as ::ssh_encoding::Decode>::decode(reader)?;
                             if discriminant == const { 0 } {
                                 Foo::A
                             } else if discriminant == const { 1 } {
                                 Foo::B
                             } else {
-                                return Err(::ssh_encoding::Error::InvalidDiscriminant(
-                                    ::core::convert::TryFrom::try_from(discriminant)
-                                        .map_err(|_| ::ssh_encoding::Error::Overflow)?,
+                                let discriminant = ::core::convert::TryFrom::try_from(discriminant)
+                                    .map_err(|_| ::ssh_encoding::Error::Overflow)?;
+                                return Err(::core::convert::From::from(
+                                    ::ssh_encoding::Error::InvalidDiscriminant(discriminant),
                                 ));
                             }
                         })

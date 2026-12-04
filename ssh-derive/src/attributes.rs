@@ -4,6 +4,7 @@ use quote::quote;
 pub(crate) struct ContainerAttributes {
     pub(crate) length_prefixed: bool,
     pub(crate) discriminant_type: Option<TokenStream>,
+    pub(crate) error_type: Option<syn::Type>,
 }
 
 impl TryFrom<&syn::DeriveInput> for ContainerAttributes {
@@ -12,12 +13,18 @@ impl TryFrom<&syn::DeriveInput> for ContainerAttributes {
     fn try_from(input: &syn::DeriveInput) -> Result<Self, Self::Error> {
         let mut length_prefixed = false;
         let mut discriminant_type = None;
+        let mut error_type = None;
         for attr in &input.attrs {
             if attr.path().is_ident("ssh") {
                 attr.parse_nested_meta(|meta| {
                     // #[ssh(length_prefixed)]
                     if meta.path.is_ident("length_prefixed") {
                         length_prefixed = true;
+                    } else if meta.path.is_ident("error") {
+                        if error_type.is_some() {
+                            return Err(meta.error("duplicate `error` attribute"));
+                        }
+                        error_type = Some(meta.value()?.parse()?);
                     } else {
                         return Err(syn::Error::new_spanned(meta.path, "unknown attribute"));
                     }
@@ -65,6 +72,7 @@ impl TryFrom<&syn::DeriveInput> for ContainerAttributes {
         Ok(Self {
             length_prefixed,
             discriminant_type,
+            error_type,
         })
     }
 }

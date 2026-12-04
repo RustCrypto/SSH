@@ -23,9 +23,13 @@ mod encode;
 use proc_macro::TokenStream;
 use syn::{DeriveInput, parse_macro_input};
 
-/// Derive the [`Decode`][1] trait on a `struct`.
+/// Derive the [`Decode`][1] trait for a struct or enum.
 ///
-/// [1]: https://docs.rs/ssh-derive/latest/ssh-derive/trait.Decode.html
+/// Use `#[ssh(error = crate::Error)]` on the type to override the default
+/// `ssh_encoding::Error`. The chosen type must implement `From<ssh_encoding::Error>`
+/// and `From` for each field's decoding error.
+///
+/// [1]: https://docs.rs/ssh-encoding/latest/ssh_encoding/trait.Decode.html
 #[proc_macro_derive(Decode, attributes(ssh))]
 pub fn derive_decode(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -55,7 +59,11 @@ mod tests {
     #[test]
     fn reject_ssh_attributes_on_variants() {
         for derive in [encode::try_derive_encode, decode::try_derive_decode] {
-            for option in [quote!(length_prefixed), quote!(unknown)] {
+            for option in [
+                quote!(length_prefixed),
+                quote!(error = crate::Error),
+                quote!(unknown),
+            ] {
                 let input = syn::parse_quote! {
                     #[repr(u8)]
                     enum Message {
@@ -70,5 +78,16 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn reject_duplicate_error_type() {
+        let input = syn::parse_quote! {
+            #[ssh(error = First)]
+            #[ssh(error = Second)]
+            struct Message;
+        };
+        let err = decode::try_derive_decode(input).expect_err("duplicate error type");
+        assert_eq!(err.to_string(), "duplicate `error` attribute");
     }
 }
