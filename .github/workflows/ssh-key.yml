@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/ssh-key.yml"
       - "ssh-cipher/**"
+      - "ssh-derive/**"
       - "ssh-encoding/**"
       - "ssh-key/**"
       - "Cargo.*"

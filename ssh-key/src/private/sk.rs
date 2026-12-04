@@ -4,12 +4,12 @@
 
 use crate::{Error, Result, public};
 use alloc::vec::Vec;
-use encoding::{CheckedSum, Decode, Decoder, Encode, Reader, Writer};
+use encoding::{Decode, Decoder, Encode, Reader};
 
 /// Security Key (FIDO/U2F) ECDSA/NIST P-256 private key as specified in
 /// [PROTOCOL.u2f](https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.u2f?annotate=HEAD).
 #[cfg(all(feature = "alloc", feature = "ecdsa"))]
-#[derive(Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
+#[derive(Clone, Debug, Encode, Eq, PartialEq, PartialOrd, Ord)]
 pub struct SkEcdsaSha2NistP256 {
     /// Public key.
     public: public::SkEcdsaSha2NistP256,
@@ -83,31 +83,10 @@ impl Decode for SkEcdsaSha2NistP256 {
     }
 }
 
-#[cfg(feature = "ecdsa")]
-impl Encode for SkEcdsaSha2NistP256 {
-    fn encoded_len(&self) -> encoding::Result<usize> {
-        [
-            self.public.encoded_len()?,
-            self.flags.encoded_len()?,
-            self.key_handle.encoded_len()?,
-            self.reserved.encoded_len()?,
-        ]
-        .checked_sum()
-    }
-
-    fn encode(&self, writer: &mut impl Writer) -> encoding::Result<()> {
-        self.public.encode(writer)?;
-        self.flags.encode(writer)?;
-        self.key_handle.encode(writer)?;
-        self.reserved.encode(writer)?;
-        Ok(())
-    }
-}
-
 /// Security Key (FIDO/U2F) Ed25519 private key as specified in
 /// [PROTOCOL.u2f](https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.u2f?annotate=HEAD).
 #[cfg(feature = "alloc")]
-#[derive(Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
+#[derive(Clone, Debug, Encode, Eq, PartialEq, PartialOrd, Ord)]
 pub struct SkEd25519 {
     /// Public key.
     public: public::SkEd25519,
@@ -176,25 +155,5 @@ impl Decode for SkEd25519 {
             key_handle: Vec::decode(reader)?,
             reserved: Vec::decode(reader)?,
         })
-    }
-}
-
-impl Encode for SkEd25519 {
-    fn encoded_len(&self) -> encoding::Result<usize> {
-        [
-            self.public.encoded_len()?,
-            self.flags.encoded_len()?,
-            self.key_handle.encoded_len()?,
-            self.reserved.encoded_len()?,
-        ]
-        .checked_sum()
-    }
-
-    fn encode(&self, writer: &mut impl Writer) -> encoding::Result<()> {
-        self.public.encode(writer)?;
-        self.flags.encode(writer)?;
-        self.key_handle.encode(writer)?;
-        self.reserved.encode(writer)?;
-        Ok(())
     }
 }

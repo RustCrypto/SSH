@@ -72,7 +72,7 @@ impl Encode for OpaquePublicKey {
 ///
 /// The encoded representation of an `OpaquePublicKeyBytes` consists of a 4-byte length prefix,
 /// followed by its byte representation.
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Encode, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct OpaquePublicKeyBytes(Vec<u8>);
 
 impl Decode for OpaquePublicKeyBytes {
@@ -80,16 +80,6 @@ impl Decode for OpaquePublicKeyBytes {
 
     fn decode(reader: &mut Decoder<impl Reader>) -> Result<Self> {
         Ok(Self(Vec::decode(reader)?))
-    }
-}
-
-impl Encode for OpaquePublicKeyBytes {
-    fn encoded_len(&self) -> encoding::Result<usize> {
-        self.0.encoded_len()
-    }
-
-    fn encode(&self, writer: &mut impl Writer) -> encoding::Result<()> {
-        self.0.encode(writer)
     }
 }
 

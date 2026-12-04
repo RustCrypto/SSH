@@ -1,10 +1,10 @@
 //! OpenSSH certificate types.
 
 use crate::{Error, Result};
-use encoding::{Decode, Decoder, Encode, Reader, Writer};
+use encoding::{Decode, Decoder, Encode, Reader};
 
 /// Types of OpenSSH certificates: user or host.
-#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq, PartialOrd, Ord)]
+#[derive(Copy, Clone, Debug, Encode, Eq, Hash, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
 #[derive(Default)]
 pub enum CertType {
@@ -35,17 +35,6 @@ impl Decode for CertType {
 
     fn decode(reader: &mut Decoder<impl Reader>) -> Result<Self> {
         u32::decode(reader)?.try_into()
-    }
-}
-
-impl Encode for CertType {
-    fn encoded_len(&self) -> encoding::Result<usize> {
-        Ok(4)
-    }
-
-    fn encode(&self, writer: &mut impl Writer) -> encoding::Result<()> {
-        u32::from(*self).encode(writer)?;
-        Ok(())
     }
 }
 

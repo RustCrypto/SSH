@@ -3,7 +3,7 @@
 use crate::{Error, Mpint, Result, public::DsaPublicKey};
 use core::fmt;
 use ctutils::{Choice, CtEq};
-use encoding::{CheckedSum, Decode, Decoder, Encode, Reader, Writer};
+use encoding::{Decode, Decoder, Encode, Reader};
 use zeroize::Zeroize;
 
 #[cfg(feature = "dsa")]
@@ -17,7 +17,7 @@ use rand_core::CryptoRng;
 /// range `[1, q–1]`.
 ///
 /// Described in [FIPS 186-4 § 4.1](https://csrc.nist.gov/publications/detail/fips/186/4/final).
-#[derive(Clone)]
+#[derive(Clone, Encode)]
 pub struct DsaPrivateKey {
     /// Integer representing a DSA private key.
     inner: Mpint,
@@ -84,16 +84,6 @@ impl Decode for DsaPrivateKey {
     }
 }
 
-impl Encode for DsaPrivateKey {
-    fn encoded_len(&self) -> encoding::Result<usize> {
-        self.inner.encoded_len()
-    }
-
-    fn encode(&self, writer: &mut impl Writer) -> encoding::Result<()> {
-        self.inner.encode(writer)
-    }
-}
-
 impl fmt::Debug for DsaPrivateKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("DsaPrivateKey").finish_non_exhaustive()
@@ -139,7 +129,7 @@ impl From<&DsaPrivateKey> for Uint {
 }
 
 /// Digital Signature Algorithm (DSA) private/public keypair.
-#[derive(Clone)]
+#[derive(Clone, Encode)]
 pub struct DsaKeypair {
     /// Public key.
     public: DsaPublicKey,
@@ -207,17 +197,6 @@ impl Decode for DsaKeypair {
         let public = DsaPublicKey::decode(reader)?;
         let private = DsaPrivateKey::decode(reader)?;
         DsaKeypair::new(public, private)
-    }
-}
-
-impl Encode for DsaKeypair {
-    fn encoded_len(&self) -> encoding::Result<usize> {
-        [self.public.encoded_len()?, self.private.encoded_len()?].checked_sum()
-    }
-
-    fn encode(&self, writer: &mut impl Writer) -> encoding::Result<()> {
-        self.public.encode(writer)?;
-        self.private.encode(writer)
     }
 }
 

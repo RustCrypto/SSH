@@ -15,7 +15,7 @@ use {
 };
 
 /// RSA private key.
-#[derive(Clone)]
+#[derive(Clone, Encode)]
 pub struct RsaPrivateKey {
     /// RSA private exponent.
     d: Mpint,
@@ -105,26 +105,6 @@ impl Decode for RsaPrivateKey {
         let p = Mpint::decode(reader)?;
         let q = Mpint::decode(reader)?;
         Self::new(d, iqmp, p, q)
-    }
-}
-
-impl Encode for RsaPrivateKey {
-    fn encoded_len(&self) -> encoding::Result<usize> {
-        [
-            self.d.encoded_len()?,
-            self.iqmp.encoded_len()?,
-            self.p.encoded_len()?,
-            self.q.encoded_len()?,
-        ]
-        .checked_sum()
-    }
-
-    fn encode(&self, writer: &mut impl Writer) -> encoding::Result<()> {
-        self.d.encode(writer)?;
-        self.iqmp.encode(writer)?;
-        self.p.encode(writer)?;
-        self.q.encode(writer)?;
-        Ok(())
     }
 }
 
