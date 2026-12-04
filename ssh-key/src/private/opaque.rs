@@ -127,21 +127,11 @@ impl Decode for OpaqueKeypairBytes {
     }
 }
 
-impl Encode for OpaquePrivateKeyBytes {
-    fn encoded_len(&self) -> encoding::Result<usize> {
-        self.0.encoded_len()
-    }
-
-    fn encode(&self, writer: &mut impl Writer) -> encoding::Result<()> {
-        self.0.encode(writer)
-    }
-}
-
 /// An opaque private key.
 ///
 /// The encoded representation of an `OpaquePrivateKeyBytes` consists of a 4-byte length prefix,
 /// followed by its byte representation.
-#[derive(Clone)]
+#[derive(Clone, Encode)]
 pub struct OpaquePrivateKeyBytes(Vec<u8>);
 
 impl AsRef<[u8]> for OpaquePrivateKeyBytes {

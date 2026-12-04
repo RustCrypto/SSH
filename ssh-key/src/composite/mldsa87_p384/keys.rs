@@ -167,7 +167,7 @@ impl fmt::Debug for MlDsa87P384PrivateKey {
 }
 
 /// ML-DSA-87 and ECDSA P-384 composite keypair.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Encode)]
 pub struct MlDsa87P384Keypair {
     public: MlDsa87P384PublicKey,
     private: MlDsa87P384PrivateKey,
@@ -247,16 +247,5 @@ impl Decode for MlDsa87P384Keypair {
             return Err(Error::PublicKey);
         }
         Ok(Self { public, private })
-    }
-}
-
-impl Encode for MlDsa87P384Keypair {
-    fn encoded_len(&self) -> encoding::Result<usize> {
-        [self.public.encoded_len()?, self.private.encoded_len()?].checked_sum()
-    }
-
-    fn encode(&self, writer: &mut impl Writer) -> encoding::Result<()> {
-        self.public.encode(writer)?;
-        self.private.encode(writer)
     }
 }

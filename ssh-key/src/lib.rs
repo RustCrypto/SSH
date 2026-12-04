@@ -121,6 +121,9 @@ extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;
 
+// The derive macros refer to the encoding crate as `::ssh_encoding`.
+extern crate encoding as ssh_encoding;
+
 pub mod authorized_keys;
 pub mod private;
 pub mod public;
