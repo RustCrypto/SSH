@@ -89,20 +89,146 @@ fn valid_principals_limit() {
         vec![String::new(); count].encode(&mut encoded).unwrap();
         encoded.extend_from_slice(&original[end..]);
 
-        let mut remaining = encoded.as_slice();
-        let result = Certificate::decode(&mut Decoder::new(&mut remaining).unwrap());
+        let mut reader = encoded.as_slice().into_decoder().unwrap();
+        let result = Certificate::decode(&mut reader);
 
         if count <= 256 {
             let cert = result.unwrap();
             assert_eq!(cert.valid_principals().len(), count);
             assert!(cert.valid_principals().iter().all(String::is_empty));
-            assert!(remaining.is_empty());
+            reader.finish(()).unwrap();
         } else {
             assert_eq!(result, Err(Field::ValidPrincipals.invalid_error()));
             // Leave principal 257's length prefix unread, along with the rest
             // of the certificate. Empty principals still count toward the limit.
-            assert_eq!(remaining, &encoded[start + 4 + 256 * 4..]);
+            assert_eq!(encoded.len() - reader.remaining_len(), start + 4 + 256 * 4);
         }
+    }
+}
+
+#[cfg(feature = "ed25519")]
+#[test]
+fn preserve_original_tbs_encoding() {
+    use encoding::base64::{Base64, Encoding};
+    use signature::Signer;
+    use ssh_key::{Error, HashAlg, PrivateKey};
+
+    let original = Certificate::from_openssh(RSA_4096_CERT_EXAMPLE).unwrap();
+    let encoded = original.to_bytes().unwrap();
+    let tbs = &encoded[..encoded.len() - original.signature().encoded_len_prefixed().unwrap()];
+    let ca_key = PrivateKey::from_openssh(include_str!("examples/id_ed25519")).unwrap();
+    assert_eq!(ca_key.public_key().key_data(), original.signature_key());
+    original.verify_signature().unwrap();
+
+    let mut reader = tbs.into_decoder().unwrap();
+    reader.drain_prefixed().unwrap(); // certificate algorithm
+    let algorithm_end = tbs.len() - reader.remaining_len();
+    reader.drain_prefixed().unwrap(); // nonce
+    let exponent_start = tbs.len() - reader.remaining_len();
+    reader.drain_prefixed().unwrap();
+    let exponent_end = tbs.len() - reader.remaining_len();
+
+    // Mpint decoding removes this redundant leading zero from the RSA exponent.
+    let mut padded_exponent = tbs[..exponent_start].to_vec();
+    hex!("00 01 00 01")
+        .as_slice()
+        .encode(&mut padded_exponent)
+        .unwrap();
+    padded_exponent.extend_from_slice(&tbs[exponent_end..]);
+
+    reader.drain_prefixed().unwrap(); // RSA modulus
+    u64::decode(&mut reader).unwrap(); // serial
+    u32::decode(&mut reader).unwrap(); // certificate type
+    reader.drain_prefixed().unwrap(); // key ID
+    reader.drain_prefixed().unwrap(); // principals
+    u64::decode(&mut reader).unwrap(); // valid after
+    u64::decode(&mut reader).unwrap(); // valid before
+    reader.drain_prefixed().unwrap(); // critical options
+    let extensions_start = tbs.len() - reader.remaining_len();
+    let extensions_len = u32::decode(&mut reader).unwrap();
+    reader.drain_prefixed().unwrap(); // first extension name
+    let data_start = tbs.len() - reader.remaining_len();
+    assert_eq!(u32::decode(&mut reader).unwrap(), 0);
+
+    // OptionsMap decoding treats an empty nested string like an empty outer string.
+    let mut nested_empty_string = tbs[..data_start].to_vec();
+    nested_empty_string.extend_from_slice(&hex!("00000004 00000000"));
+    nested_empty_string.extend_from_slice(&tbs[data_start + 4..]);
+    nested_empty_string[extensions_start..extensions_start + 4]
+        .copy_from_slice(&(extensions_len + 4).to_be_bytes());
+
+    let mut variants = vec![padded_exponent, nested_empty_string];
+    // These accepted identifiers must survive even though RsaPublicKey's algorithm has no hash.
+    for hash in [HashAlg::Sha256, HashAlg::Sha512] {
+        let mut bytes = Algorithm::Rsa { hash: Some(hash) }
+            .to_certificate_type()
+            .encode_vec()
+            .unwrap();
+        bytes.extend_from_slice(&tbs[algorithm_end..]);
+        variants.push(bytes);
+    }
+
+    for tbs in variants {
+        let mut encoded = tbs.clone();
+        original.signature().encode_prefixed(&mut encoded).unwrap();
+        let changed = Certificate::from_bytes(&encoded).unwrap();
+        assert_eq!(changed.public_key(), original.public_key());
+        assert_eq!(changed.extensions(), original.extensions());
+        assert_eq!(
+            changed.verify_signature(),
+            Err(Error::CertificateValidation)
+        );
+
+        // Sign the actual noncanonical bytes. Verification must use those bytes, too.
+        encoded.truncate(tbs.len());
+        ca_key
+            .try_sign(&tbs)
+            .unwrap()
+            .encode_prefixed(&mut encoded)
+            .unwrap();
+        let mut cert = Certificate::from_bytes(&encoded).unwrap();
+        cert.verify_signature().unwrap();
+        assert_eq!(cert.encoded_len().unwrap(), encoded.len());
+        assert_eq!(cert.to_bytes().unwrap(), encoded);
+
+        // An unframed certificate can be followed by another field in the same decoder.
+        let mut unframed = encoded.clone();
+        42u32.encode(&mut unframed).unwrap();
+        let mut reader = unframed.as_slice().into_decoder().unwrap();
+        assert_eq!(Certificate::decode(&mut reader).unwrap(), cert);
+        assert_eq!(u32::decode(&mut reader).unwrap(), 42);
+        reader.finish(()).unwrap();
+
+        let mut reader = unframed.as_slice().into_decoder().unwrap();
+        let cert_type = String::decode(&mut reader).unwrap();
+        let algorithm = Algorithm::new_certificate(&cert_type).unwrap();
+        let decoded = Certificate::decode_as(&mut reader, algorithm).unwrap();
+        assert_eq!(decoded.to_bytes().unwrap(), encoded);
+        decoded.verify_signature().unwrap();
+        assert_eq!(u32::decode(&mut reader).unwrap(), 42);
+        reader.finish(()).unwrap();
+
+        let openssh = format!(
+            "{cert_type} {} new comment",
+            Base64::encode_string(&encoded)
+        );
+        cert.set_comment("new comment");
+        cert.verify_signature().unwrap();
+        assert_eq!(cert.to_openssh().unwrap(), openssh);
+        let reparsed = Certificate::from_openssh(&openssh).unwrap();
+        assert_eq!(reparsed, cert);
+        reparsed.verify_signature().unwrap();
+
+        // Exercise the already-consumed-algorithm entry point used by KeyData, inside a larger
+        // message. Neither the signature nor a following field may become part of the TBS.
+        let mut message = encoded.encode_vec().unwrap();
+        42u32.encode(&mut message).unwrap();
+        let mut reader = message.as_slice().into_decoder().unwrap();
+        let key = reader.read_prefixed(KeyData::decode).unwrap();
+        assert_eq!(key.encode_vec().unwrap(), encoded);
+        key.certificate().unwrap().verify_signature().unwrap();
+        assert_eq!(u32::decode(&mut reader).unwrap(), 42);
+        reader.finish(()).unwrap();
     }
 }
 

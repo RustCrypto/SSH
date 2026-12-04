@@ -516,6 +516,7 @@ mod allocating {
 
         #[test]
         fn reject_oversized_before_reading_body() {
+            #[derive(Clone)]
             struct Unreadable {
                 prefix: Option<[u8; 4]>,
             }
