@@ -81,8 +81,8 @@ methods with a type that implements `AssociatedHashAlg`.
 | `ssh‑rsa`                            | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅     | `rsa`     | `alloc`  |
 | `sk‑ecdsa‑sha2‑nistp256@openssh.com` | ✅     | ✅     | ✅   | ⛔     | ⛔️   | ✅️     | ⛔        | `alloc`  |
 | `sk‑ssh‑ed25519@openssh.com`         | ✅     | ✅     | ✅   | ⛔     | ⛔️   | ✅️️     | `ed25519` | `alloc`  |
-| `ssh‑mldsa44‑ed25519`                | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `unstable-mldsa-ed25519` | `no_alloc` |
-| `ssh‑mldsa87‑p384`                   | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `unstable-mldsa-p384` | `no_alloc` |
+| `ssh-mldsa44-ed25519`                | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `mldsa44-ed25519` | `no_alloc` |
+| `ssh-mldsa87-p384`                   | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `mldsa87-p384` | `no_alloc` |
 
 By default *no SSH signature algorithms are enabled* and you will get an
 `Error::AlgorithmUnsupported` error if you try to use them.
@@ -94,10 +94,12 @@ The "Feature" column lists the name of `ssh-key` crate features which can
 be enabled to provide full support for the "Keygen", "Sign", and "Verify"
 functionality for a particular SSH key algorithm.
 
-`unstable-mldsa` enables the SSH composite for each enabled curve and requires
-at least one of `ed25519` or `p384`. The `unstable-mldsa-ed25519` and
-`unstable-mldsa-p384` features enable the corresponding pair. For example,
-`crypto` together with `unstable-mldsa` enables both composites.
+`mldsa` enables the SSH composite for each enabled curve and requires at least
+one of `ed25519` or `p384`. Use `mldsa44-ed25519` or `mldsa87-p384` to select
+a pair, or combine `mldsa` with `crypto` to enable both composites.
+
+Both composites are specified in [draft-ietf-sshm-composite-sigs-01].
+The Ed25519 variant shipped in [OpenSSH 10.6].
 
 With default features disabled, both composites support key generation, OpenSSH
 key encoding and decoding, and signing and verification with `Signature`.
@@ -136,6 +138,8 @@ dual licensed as above, without any additional terms or conditions.
 [//]: # (links)
 
 [RustCrypto]: https://github.com/rustcrypto
+[draft-ietf-sshm-composite-sigs-01]: https://datatracker.ietf.org/doc/html/draft-ietf-sshm-composite-sigs-01
+[OpenSSH 10.6]: https://www.openssh.org/txt/release-10.6
 [RFC4251]: https://datatracker.ietf.org/doc/html/rfc4251
 [RFC4253]: https://datatracker.ietf.org/doc/html/rfc4253
 [RFC4716]: https://datatracker.ietf.org/doc/html/rfc4716

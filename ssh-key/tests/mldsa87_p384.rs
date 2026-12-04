@@ -1,6 +1,6 @@
 //! ML-DSA-87/P-384 composite keys and signatures.
 
-#![cfg(all(feature = "unstable-mldsa", feature = "p384"))]
+#![cfg(all(feature = "mldsa", feature = "p384"))]
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use chacha20::{ChaCha8Rng, rand_core::SeedableRng};

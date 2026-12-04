@@ -75,9 +75,9 @@ sha2 = ["dep:sha2"]
 tdes = ["cipher/tdes", "encryption"]
 
 # Composite signatures from draft-ietf-sshm-composite-sigs-01
-unstable-mldsa = ["dep:ml-dsa", "ml-dsa/rand_core", "rand_core", "sha2", "signature/rand_core"]
-unstable-mldsa-ed25519 = ["unstable-mldsa", "ed25519"]
-unstable-mldsa-p384 = ["unstable-mldsa", "p384"]
+mldsa = ["dep:ml-dsa", "ml-dsa/rand_core", "rand_core", "sha2", "signature/rand_core"]
+mldsa44-ed25519 = ["mldsa", "ed25519"]
+mldsa87-p384 = ["mldsa", "p384"]
 
 [lints]
 workspace = true
