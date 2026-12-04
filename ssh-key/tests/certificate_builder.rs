@@ -98,6 +98,9 @@ fn ed25519_sign_and_verify() {
 
     let ca_fingerprint = ca_key.fingerprint(Default::default());
     assert!(cert.validate_at(VALID_AT, &[ca_fingerprint]).is_ok());
+    let decoded = ssh_key::Certificate::from_openssh(&cert.to_openssh().unwrap()).unwrap();
+    assert_eq!(decoded, cert);
+    decoded.verify_signature().unwrap();
 }
 
 #[cfg(feature = "p256")]

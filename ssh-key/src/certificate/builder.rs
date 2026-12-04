@@ -326,6 +326,8 @@ impl Builder {
         }
 
         let mut cert = Certificate {
+            algorithm: self.public_key.algorithm(),
+            tbs_certificate: Vec::new(),
             nonce: self.nonce,
             public_key: self.public_key,
             serial: self.serial.unwrap_or_default(),
@@ -338,13 +340,14 @@ impl Builder {
             extensions: self.extensions,
             reserved: Vec::new(),
             comment: self.comment.unwrap_or_default(),
-            signature_key: signing_key.public_key(),
+            signature_key,
             signature: Signature::placeholder(),
         };
 
         let mut tbs_cert = Vec::new();
         cert.encode_tbs(&mut tbs_cert)?;
         cert.signature = signing_key.try_sign(&tbs_cert)?;
+        cert.tbs_certificate = tbs_cert;
 
         #[cfg(all(debug_assertions, feature = "sha2"))]
         cert.validate_at(

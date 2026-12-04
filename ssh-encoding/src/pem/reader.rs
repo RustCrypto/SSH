@@ -4,6 +4,7 @@ use crate::{Reader, Result};
 type Inner<'i> = pem_rfc7468::Decoder<'i>;
 
 /// Constant-time PEM reader.
+#[derive(Clone)]
 pub(crate) struct PemReader<'i> {
     /// Inner PEM reader.
     inner: Inner<'i>,

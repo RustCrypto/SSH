@@ -85,6 +85,32 @@ fn nested_scopes_and_siblings() {
 }
 
 #[test]
+fn cloned_decoder_retains_position_and_scope() {
+    #[derive(Debug, Eq, PartialEq)]
+    struct Value;
+
+    impl Decode for Value {
+        type Error = Error;
+
+        fn decode(decoder: &mut Decoder<impl Reader>) -> Result<Self, Error> {
+            let mut clone = decoder.read_prefixed(|decoder| {
+                assert_eq!(u8::decode(decoder)?, 0xaa);
+                let clone = decoder.clone();
+                assert_eq!(u8::decode(decoder)?, 0xbb);
+                Ok::<_, Error>(clone)
+            })?;
+
+            assert_eq!(u8::decode(&mut clone)?, 0xbb);
+            assert_eq!(u8::decode(&mut clone), Err(Error::Length));
+            assert_eq!(u8::decode(decoder)?, 0xcc);
+            Ok(Self)
+        }
+    }
+
+    check_backends(&hex!("00000002 aabb cc"), Ok(Value));
+}
+
+#[test]
 fn unread_body_is_rejected() {
     #[derive(Debug, Eq, PartialEq)]
     struct Value;
@@ -257,6 +283,7 @@ fn unwinding_restores_scope_and_invalidates_decoder() {
 
 #[test]
 fn partially_advanced_reader_cannot_be_reused_after_error() {
+    #[derive(Clone)]
     struct PartialReader<'a>(&'a [u8]);
 
     impl Reader for PartialReader<'_> {
@@ -270,10 +297,9 @@ fn partially_advanced_reader_cannot_be_reused_after_error() {
         }
     }
 
-    let mut reader = PartialReader(&[0xaa, 0xbb]);
-    let mut decoder = Decoder::new(&mut reader).unwrap();
+    let mut decoder = PartialReader(&[0xaa, 0xbb]).into_decoder().unwrap();
     assert_eq!(u8::decode(&mut decoder), Err(Error::CharacterEncoding));
+    assert_eq!(decoder.clone().finish(()), Err(Error::Failed));
     assert_eq!(u8::decode(&mut decoder), Err(Error::Failed));
     assert_eq!(decoder.finish(()), Err(Error::Failed));
-    assert_eq!(reader.remaining_len(), 1);
 }

@@ -6,7 +6,10 @@ use crate::{Decoder, Error, Result};
 ///
 /// Use [`Reader::into_decoder`] to decode SSH protocol data types. Readers only supply bytes;
 /// the decoder enforces nested length boundaries and complete consumption.
-pub trait Reader: Sized {
+///
+/// A clone starts at the same position and yields the same remaining bytes. Reading from
+/// either copy must leave the other copy's position unchanged.
+pub trait Reader: Clone {
     /// Read as much data as is needed to exactly fill `out`.
     ///
     /// Returns `out` reborrowed as an immutable byte slice. On success, [`Reader::remaining_len`]
@@ -43,15 +46,5 @@ impl Reader for &[u8] {
 
     fn remaining_len(&self) -> usize {
         self.len()
-    }
-}
-
-impl<R: Reader> Reader for &mut R {
-    fn read<'o>(&mut self, out: &'o mut [u8]) -> Result<&'o [u8]> {
-        (**self).read(out)
-    }
-
-    fn remaining_len(&self) -> usize {
-        (**self).remaining_len()
     }
 }

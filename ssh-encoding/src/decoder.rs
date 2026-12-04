@@ -17,6 +17,9 @@ const MAX_NESTING_DEPTH: u8 = 64;
 /// A failed read or nested decoding operation invalidates the decoder. Subsequent reads and
 /// completion checks return [`Error::Failed`]. The underlying reader is not rewound on errors.
 ///
+/// A clone has an independent read position and retains the current scope, nesting depth,
+/// and failure state.
+///
 /// # Example
 /// ```
 /// use ssh_encoding::{Decode, Reader};
@@ -26,6 +29,7 @@ const MAX_NESTING_DEPTH: u8 = 64;
 /// assert_eq!(decoder.finish(value)?, 42);
 /// # Ok::<(), ssh_encoding::Error>(())
 /// ```
+#[derive(Clone)]
 pub struct Decoder<R> {
     /// Underlying byte reader.
     reader: R,
@@ -369,6 +373,7 @@ mod tests {
     #[test]
     fn input_size_limit_before_reading() {
         // Exercise the actual limit without allocating a large input buffer.
+        #[derive(Clone)]
         struct Unreadable(usize);
 
         impl Reader for Unreadable {

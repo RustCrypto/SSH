@@ -7,6 +7,7 @@ use core::fmt::{self, Debug};
 type Inner<'i> = base64ct::Decoder<'i, base64ct::Base64>;
 
 /// Constant-time Base64 reader implementation.
+#[derive(Clone)]
 pub struct Base64Reader<'i> {
     /// Inner Base64 reader.
     inner: Inner<'i>,
