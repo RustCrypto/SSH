@@ -3,7 +3,7 @@
 //! Key, certificate and fingerprint fixtures are taken from OpenSSH's
 //! `regress/unittests/sshkey/testdata`.
 
-#![cfg(all(feature = "unstable-mldsa", feature = "ed25519"))]
+#![cfg(all(feature = "mldsa", feature = "ed25519"))]
 
 use ssh_key::{Algorithm, HashAlg, PrivateKey, PublicKey, encoding::Encode};
 

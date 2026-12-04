@@ -137,13 +137,13 @@ mod kdf;
 
 #[cfg(feature = "alloc")]
 mod comment;
-#[cfg(feature = "unstable-mldsa")]
+#[cfg(feature = "mldsa")]
 mod composite;
 #[cfg(feature = "std")]
 mod dot_ssh;
 #[cfg(feature = "ppk")]
 mod ppk;
-#[cfg(any(feature = "alloc", feature = "unstable-mldsa"))]
+#[cfg(any(feature = "alloc", feature = "mldsa"))]
 mod signature;
 #[cfg(feature = "alloc")]
 mod sshsig;
@@ -162,7 +162,7 @@ pub use encoding::{self, pem::LineEnding};
 
 #[cfg(feature = "std")]
 pub use crate::dot_ssh::DotSsh;
-#[cfg(any(feature = "alloc", feature = "unstable-mldsa"))]
+#[cfg(any(feature = "alloc", feature = "mldsa"))]
 pub use crate::signature::{Signature, SigningKey};
 #[cfg(feature = "getrandom")]
 pub use cipher::cipher::common::getrandom;

@@ -38,7 +38,7 @@
 //! [draft-ietf-sshm-composite-sigs]: https://www.ietf.org/archive/id/draft-ietf-sshm-composite-sigs-01.html
 
 #[cfg(not(any(feature = "ed25519", feature = "p384")))]
-compile_error!("the `unstable-mldsa` feature requires `ed25519` or `p384`");
+compile_error!("the `mldsa` feature requires `ed25519` or `p384`");
 
 #[cfg(feature = "ed25519")]
 mod mldsa44_ed25519;
