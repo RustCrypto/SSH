@@ -244,14 +244,14 @@ mod tests {
     /// truncated to the first [`MlDsa44Ed25519PublicKey::BYTE_SIZE`] bytes.
     #[test]
     fn wrong_encoded_length_is_rejected() {
-        use encoding::{Decode, Encode, Reader as _};
+        use encoding::{Decode, Decoder, Encode};
 
         let mut encoded = [0; 4 + KAT_PK.len() + 1];
         KAT_PK.encode(&mut encoded.as_mut_slice()).unwrap();
 
         assert!(
             MlDsa44Ed25519PublicKey::decode(
-                &mut encoded[..4 + KAT_PK.len()].into_decoder().unwrap()
+                &mut Decoder::from_bytes(&encoded[..4 + KAT_PK.len()]).unwrap()
             )
             .is_ok()
         );
@@ -261,8 +261,7 @@ mod tests {
         encoded[..4].copy_from_slice(&len.to_be_bytes());
 
         assert!(
-            MlDsa44Ed25519PublicKey::decode(&mut encoded.as_slice().into_decoder().unwrap())
-                .is_err()
+            MlDsa44Ed25519PublicKey::decode(&mut Decoder::from_bytes(&encoded).unwrap()).is_err()
         );
     }
 

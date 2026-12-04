@@ -40,7 +40,7 @@ impl MlDsa44Ed25519PublicKey {
     /// # Errors
     /// Returns [`encoding::Error::Length`] if the input has the wrong length.
     pub fn new(key: impl AsRef<[u8]>) -> Result<Self> {
-        Self::decode_bytes(&mut Decoder::new(key.as_ref())?)
+        Self::decode_bytes(&mut Decoder::from_bytes(key.as_ref())?)
     }
 
     /// Get the SSH algorithm for this public key.

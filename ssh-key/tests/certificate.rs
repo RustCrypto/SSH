@@ -4,7 +4,10 @@
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use core::str::FromStr;
-use encoding::{Base64Reader, Decode, Decoder, Encode, Reader};
+use encoding::{
+    Decode, Decoder, Encode,
+    base64::{Base64, Encoding},
+};
 use hex_literal::hex;
 use ssh_key::{Algorithm, Certificate, certificate::Field, public::KeyData};
 
@@ -70,7 +73,7 @@ fn valid_principals_limit() {
         .unwrap()
         .to_bytes()
         .unwrap();
-    let mut reader = original.as_slice().into_decoder().unwrap();
+    let mut reader = Decoder::from_bytes(&original).unwrap();
 
     // Locate the principals field after the algorithm, nonce, Ed25519 public key,
     // serial, certificate type, and key ID.
@@ -89,7 +92,7 @@ fn valid_principals_limit() {
         vec![String::new(); count].encode(&mut encoded).unwrap();
         encoded.extend_from_slice(&original[end..]);
 
-        let mut reader = encoded.as_slice().into_decoder().unwrap();
+        let mut reader = Decoder::from_bytes(&encoded).unwrap();
         let result = Certificate::decode(&mut reader);
 
         if count <= 256 {
@@ -109,7 +112,6 @@ fn valid_principals_limit() {
 #[cfg(feature = "ed25519")]
 #[test]
 fn preserve_original_tbs_encoding() {
-    use encoding::base64::{Base64, Encoding};
     use signature::Signer;
     use ssh_key::{Error, HashAlg, PrivateKey};
 
@@ -120,7 +122,7 @@ fn preserve_original_tbs_encoding() {
     assert_eq!(ca_key.public_key().key_data(), original.signature_key());
     original.verify_signature().unwrap();
 
-    let mut reader = tbs.into_decoder().unwrap();
+    let mut reader = Decoder::from_bytes(tbs).unwrap();
     reader.drain_prefixed().unwrap(); // certificate algorithm
     let algorithm_end = tbs.len() - reader.remaining_len();
     reader.drain_prefixed().unwrap(); // nonce
@@ -194,12 +196,12 @@ fn preserve_original_tbs_encoding() {
         // An unframed certificate can be followed by another field in the same decoder.
         let mut unframed = encoded.clone();
         42u32.encode(&mut unframed).unwrap();
-        let mut reader = unframed.as_slice().into_decoder().unwrap();
+        let mut reader = Decoder::from_bytes(&unframed).unwrap();
         assert_eq!(Certificate::decode(&mut reader).unwrap(), cert);
         assert_eq!(u32::decode(&mut reader).unwrap(), 42);
         reader.finish(()).unwrap();
 
-        let mut reader = unframed.as_slice().into_decoder().unwrap();
+        let mut reader = Decoder::from_bytes(&unframed).unwrap();
         let cert_type = String::decode(&mut reader).unwrap();
         let algorithm = Algorithm::new_certificate(&cert_type).unwrap();
         let decoded = Certificate::decode_as(&mut reader, algorithm).unwrap();
@@ -223,7 +225,7 @@ fn preserve_original_tbs_encoding() {
         // message. Neither the signature nor a following field may become part of the TBS.
         let mut message = encoded.encode_vec().unwrap();
         42u32.encode(&mut message).unwrap();
-        let mut reader = message.as_slice().into_decoder().unwrap();
+        let mut reader = Decoder::from_bytes(&message).unwrap();
         let key = reader.read_prefixed(KeyData::decode).unwrap();
         assert_eq!(key.encode_vec().unwrap(), encoded);
         key.certificate().unwrap().verify_signature().unwrap();
@@ -433,7 +435,7 @@ fn decode_keydata(certificate_str: &str) {
     let cert_encoded = cert.to_bytes().unwrap();
 
     // Decode bytes-on-wire to KeyData
-    let mut reader = Decoder::new(cert_encoded.as_slice()).unwrap();
+    let mut reader = Decoder::from_bytes(&cert_encoded).unwrap();
     let key_data = KeyData::decode(&mut reader).unwrap();
 
     // Convert KeyData to Certificate and override comment from
@@ -468,9 +470,7 @@ fn decode_rsa_4096_keydata() {
 fn encode_keydata(certificate_str: &str) {
     // Decode the certificate's binary representation directly from the base64
     let cert_base64 = certificate_str.split_whitespace().nth(1).unwrap();
-    let mut base64_reader = Base64Reader::new(cert_base64.as_bytes()).unwrap();
-    let mut cert_bytes = vec![0; base64_reader.remaining_len()];
-    base64_reader.read(&mut cert_bytes).unwrap();
+    let cert_bytes = Base64::decode_vec(cert_base64).unwrap();
 
     // Parse the certificate from the same OpenSSH public key string, then re-encode it as binary
     // using KeyData's Encode implementation

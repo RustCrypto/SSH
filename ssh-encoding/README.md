@@ -16,15 +16,12 @@ in [RFC4251].
 
 ## Decoding
 
-Convert a reader into a `Decoder` to start decoding SSH data types:
+Use `Decoder::from_bytes` to decode binary SSH data.
 
 ```rust
-use ssh_encoding::{Decode, Reader};
+use ssh_encoding::{Decode, Decoder};
 
-let mut decoder = [0, 0, 0, 4, 0, 0, 0, 42]
-    .as_slice()
-    .into_decoder()
-    .expect("input too long");
+let mut decoder = Decoder::from_bytes(&[0, 0, 0, 4, 0, 0, 0, 42]).expect("input too long");
 let value = decoder.read_prefixed(u32::decode).expect("invalid u32");
 assert_eq!(decoder.finish(value).expect("remaining data"), 42);
 ```
@@ -34,14 +31,17 @@ handles nested bounds, complete consumption, and failure state. Nested callbacks
 the same decoder type and store enclosing bounds on the call stack without allocation.
 `Decode` implementations accept `&mut Decoder<impl Reader>`.
 
-Construct a decoder with `Decoder::new(reader)` or `reader.into_decoder()`.
-Both return an error if the remaining binary input exceeds 128 MiB, matching
+Use `Decoder::from_base64` for contiguous Base64 text or `Decoder::from_pem` for a
+PEM document. Both accept borrowed strings or bytes and decode the body incrementally.
+The corresponding `base64` and `pem` features also provide the `Base64Decoder<'a>`
+and `PemDecoder<'a>` type aliases for use in signatures. A PEM decoder exposes the
+document's type label through `pem_label()`. For a type with a known label,
+`DecodePem::decode_pem` checks the label before decoding the body.
+
+To supply a reader directly, use `Decoder::new(reader)` or `reader.into_decoder()`.
+All constructors return an error if the remaining binary input exceeds 128 MiB, matching
 OpenSSH's hard buffer limit. `Decoder::read_prefixed` checks that the declared
 body fits in the remaining bytes of the current scope before decoding it.
-
-Raw byte slices implement `Reader`. With the corresponding features enabled,
-`Base64Reader` decodes Base64 incrementally, and `DecodePem` wraps a PEM reader in
-the same decoder internally.
 
 For Base64 and PEM, the limit applies to the decoded binary length. Applications
 must separately bound textual input and file reads before constructing a reader.

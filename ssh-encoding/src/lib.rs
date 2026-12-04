@@ -122,7 +122,7 @@
 //!
 #![cfg_attr(all(feature = "alloc", feature = "derive"), doc = "```")]
 #![cfg_attr(not(all(feature = "alloc", feature = "derive")), doc = "```ignore")]
-//! use ssh_encoding::{Decode, Encode, Reader};
+//! use ssh_encoding::{Decode, Decoder, Encode};
 //!
 //! #[derive(Debug, PartialEq, Encode, Decode)]
 //! #[repr(u8)]
@@ -172,7 +172,7 @@
 //!
 //! let encoded = message.encode_vec()?;
 //! assert_eq!(&encoded[..13], &[31, 0, 0, 0, 42, 0, 0, 0, 19, 101, 99, 100, 115]);
-//! let decoded = Message::decode(&mut encoded.as_slice().into_decoder()?)?;
+//! let decoded = Message::decode(&mut Decoder::from_bytes(&encoded)?)?;
 //! assert_eq!(message, decoded);
 //! # Ok::<(), ssh_encoding::Error>(())
 //! ```
@@ -211,7 +211,7 @@ pub use crate::{
 pub use crate::mpint::Mpint;
 
 #[cfg(feature = "base64")]
-pub use crate::{base64::Base64Reader, base64::Base64Writer};
+pub use crate::base64::{Base64Decoder, Base64Reader, Base64Writer};
 
 #[cfg(feature = "bigint")]
 pub use bigint;
@@ -225,7 +225,7 @@ pub use crate::writer::DigestWriter;
 pub use digest;
 
 #[cfg(feature = "pem")]
-pub use crate::pem::{DecodePem, EncodePem};
+pub use crate::pem::{DecodePem, EncodePem, PemDecoder};
 
 #[cfg(feature = "derive")]
 pub use ssh_derive::{Decode, Encode};

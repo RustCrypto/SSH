@@ -3,12 +3,19 @@
 use crate::{Decode, Error, MAX_MSG_SIZE, MpintRef, Reader, Result};
 use core::{fmt, str};
 
+#[cfg(feature = "base64")]
+use crate::Base64Reader;
+#[cfg(feature = "pem")]
+use crate::pem::PemReader;
+
 /// Maximum number of simultaneously active nested decoding scopes.
 const MAX_NESTING_DEPTH: u8 = 64;
 
 /// Decoder for SSH protocol data types over a byte [`Reader`].
 ///
-/// Construct a decoder with [`Decoder::new`] or [`Reader::into_decoder`].
+/// Use [`Decoder::from_bytes`] for binary input, `Decoder::from_base64` with the `base64`
+/// feature, or `Decoder::from_pem` with the `pem` feature. For a custom reader, use
+/// [`Decoder::new`] or [`Reader::into_decoder`].
 ///
 /// All nested decoding uses the same decoder type, with enclosing bounds stored on the call
 /// stack. A decoder permits up to 64 active nested scopes. Neither nesting nor decoding from
@@ -22,9 +29,9 @@ const MAX_NESTING_DEPTH: u8 = 64;
 ///
 /// # Example
 /// ```
-/// use ssh_encoding::{Decode, Reader};
+/// use ssh_encoding::{Decode, Decoder};
 ///
-/// let mut decoder = [0, 0, 0, 42].as_slice().into_decoder()?;
+/// let mut decoder = Decoder::from_bytes(&[0, 0, 0, 42])?;
 /// let value = u32::decode(&mut decoder)?;
 /// assert_eq!(decoder.finish(value)?, 42);
 /// # Ok::<(), ssh_encoding::Error>(())
@@ -45,6 +52,46 @@ pub struct Decoder<R> {
 
     /// Whether a read or nested decoding operation failed.
     failed: bool,
+}
+
+impl<'i> Decoder<&'i [u8]> {
+    /// Create a decoder over binary SSH data.
+    ///
+    /// # Errors
+    /// Returns [`Error::Length`] if the input exceeds 128 MiB.
+    pub fn from_bytes(bytes: &'i [u8]) -> Result<Self> {
+        Self::new(bytes)
+    }
+}
+
+#[cfg(feature = "base64")]
+impl<'i> Decoder<Base64Reader<'i>> {
+    /// Create a decoder over contiguous Base64 text.
+    ///
+    /// # Errors
+    /// Propagates errors from [`Base64Reader::new`] or [`Decoder::new`].
+    pub fn from_base64(base64: &'i (impl AsRef<[u8]> + ?Sized)) -> Result<Self> {
+        Self::new(Base64Reader::new(base64.as_ref())?)
+    }
+}
+
+#[cfg(feature = "pem")]
+impl<'i> Decoder<PemReader<'i>> {
+    /// Create a decoder over the body of a PEM document, detecting its line width.
+    ///
+    /// Use [`Self::pem_label`] to check the document type before decoding its body.
+    ///
+    /// # Errors
+    /// Propagates errors from [`PemReader::new`] or [`Decoder::new`].
+    pub fn from_pem(pem: &'i (impl AsRef<[u8]> + ?Sized)) -> Result<Self> {
+        Self::new(PemReader::new(pem.as_ref())?)
+    }
+
+    /// Get the PEM type label from the encapsulation boundaries.
+    #[must_use]
+    pub fn pem_label(&self) -> &'i str {
+        self.reader.type_label()
+    }
 }
 
 impl<R: Reader> Decoder<R> {
