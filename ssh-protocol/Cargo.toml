@@ -17,7 +17,7 @@ rust-version = "1.87"
 
 [dependencies]
 cipher = { package = "ssh-cipher", version = "0.4", default-features = false }
-encoding = { package = "ssh-encoding", version = "0.4", default-features = false, features = ["digest"] }
+encoding = { package = "ssh-encoding", version = "0.4.1", default-features = false, features = ["digest"] }
 key = { package = "ssh-key", version = "0.7", default-features = false }
 rand_core = { version = "0.10", default-features = false }
 
