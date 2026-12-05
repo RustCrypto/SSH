@@ -10,7 +10,7 @@ use encoding::{Decode, Encode};
 /// [PROTOCOL.u2f](https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.u2f?annotate=HEAD).
 #[cfg(all(feature = "alloc", feature = "ecdsa"))]
 #[derive(Clone, Debug, Decode, Encode, Eq, PartialEq, PartialOrd, Ord)]
-#[ssh(error = Error)]
+#[ssh(crate = encoding, error = Error)]
 pub struct SkEcdsaSha2NistP256 {
     /// Public key.
     public: public::SkEcdsaSha2NistP256,
@@ -74,7 +74,7 @@ impl SkEcdsaSha2NistP256 {
 /// [PROTOCOL.u2f](https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.u2f?annotate=HEAD).
 #[cfg(feature = "alloc")]
 #[derive(Clone, Debug, Decode, Encode, Eq, PartialEq, PartialOrd, Ord)]
-#[ssh(error = Error)]
+#[ssh(crate = encoding, error = Error)]
 pub struct SkEd25519 {
     /// Public key.
     public: public::SkEd25519,

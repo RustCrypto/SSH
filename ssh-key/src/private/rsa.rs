@@ -16,6 +16,7 @@ use {
 
 /// RSA private key.
 #[derive(Clone, Encode)]
+#[ssh(crate = encoding)]
 pub struct RsaPrivateKey {
     /// RSA private exponent.
     d: Mpint,

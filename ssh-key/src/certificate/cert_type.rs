@@ -5,6 +5,7 @@ use encoding::{Decode, Decoder, Encode, Reader};
 
 /// Types of OpenSSH certificates: user or host.
 #[derive(Copy, Clone, Debug, Encode, Eq, Hash, PartialEq, PartialOrd, Ord)]
+#[ssh(crate = encoding)]
 #[repr(u32)]
 #[derive(Default)]
 pub enum CertType {

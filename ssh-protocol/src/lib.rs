@@ -6,10 +6,6 @@
     html_favicon_url = "https://raw.githubusercontent.com/RustCrypto/media/6ee8e381/logo.svg"
 )]
 
-// TODO(tarcieri): hack for `ssh-derive`, which is hardcoding the `ssh_encoding` name
-#[cfg(feature = "mlkem768x25519-sha256")]
-extern crate encoding as ssh_encoding;
-
 pub mod kex;
 
 pub use cipher::{self, Cipher};

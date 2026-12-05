@@ -11,6 +11,7 @@ use encoding::Uint;
 ///
 /// Described in [FIPS 186-4 § 4.1](https://csrc.nist.gov/publications/detail/fips/186/4/final).
 #[derive(Clone, Debug, Encode, Eq, Ord, PartialEq, PartialOrd)]
+#[ssh(crate = encoding)]
 pub struct DsaPublicKey {
     /// Prime modulus.
     p: Mpint,

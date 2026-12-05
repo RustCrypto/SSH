@@ -22,6 +22,7 @@ use encoding::{Decode, Decoder, Encode, Reader};
 /// The encoded representation of an `OpaqueKeypair` consists of the encoded representation of its
 /// [`OpaquePublicKey`] followed by the encoded representation of its [`OpaquePrivateKeyBytes`].
 #[derive(Clone, Encode)]
+#[ssh(crate = encoding)]
 pub struct OpaqueKeypair {
     /// The opaque public key
     pub public: OpaquePublicKey,
@@ -89,7 +90,7 @@ impl From<&OpaqueKeypair> for OpaquePublicKey {
 /// its [`OpaquePublicKeyBytes`] followed by the encoded representation of its
 /// [`OpaquePrivateKeyBytes`].
 #[derive(Decode)]
-#[ssh(error = Error)]
+#[ssh(crate = encoding, error = Error)]
 pub struct OpaqueKeypairBytes {
     /// The opaque public key
     pub public: OpaquePublicKeyBytes,
@@ -110,7 +111,7 @@ impl Debug for OpaqueKeypairBytes {
 /// The encoded representation of an `OpaquePrivateKeyBytes` consists of a 4-byte length prefix,
 /// followed by its byte representation.
 #[derive(Clone, Decode, Encode)]
-#[ssh(error = Error)]
+#[ssh(crate = encoding, error = Error)]
 pub struct OpaquePrivateKeyBytes(Vec<u8>);
 
 impl AsRef<[u8]> for OpaquePrivateKeyBytes {

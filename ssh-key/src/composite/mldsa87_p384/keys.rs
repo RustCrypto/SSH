@@ -168,6 +168,7 @@ impl fmt::Debug for MlDsa87P384PrivateKey {
 
 /// ML-DSA-87 and ECDSA P-384 composite keypair.
 #[derive(Clone, Debug, Encode)]
+#[ssh(crate = encoding)]
 pub struct MlDsa87P384Keypair {
     public: MlDsa87P384PublicKey,
     private: MlDsa87P384PrivateKey,

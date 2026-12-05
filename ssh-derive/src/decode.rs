@@ -2,30 +2,31 @@
 
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{DataEnum, DeriveInput, Ident, spanned::Spanned};
+use syn::{DataEnum, DeriveInput, Ident, Path, spanned::Spanned};
 
 use crate::attributes::{ContainerAttributes, FieldAttributes, validate_variant_attributes};
 
 pub(crate) fn try_derive_decode(input: DeriveInput) -> syn::Result<TokenStream> {
     let attrs = ContainerAttributes::try_from(&input)?;
+    let encoding = &attrs.encoding;
     let name = &input.ident;
     let body = match &input.data {
-        syn::Data::Struct(data) => derive_for_fields(&data.fields, quote! { Self })?,
-        syn::Data::Enum(data) => derive_for_enum(name, data, attrs.discriminant_type.as_ref())?,
+        syn::Data::Struct(data) => derive_for_fields(&data.fields, quote! { Self }, encoding)?,
+        syn::Data::Enum(data) => derive_for_enum(name, data, &attrs)?,
         syn::Data::Union(_) => abort!(name, "can't derive `Decode` on union types"),
     };
     let body = maybe_length_prefixed_result(attrs.length_prefixed, &body);
     let error_type = attrs
         .error_type
-        .unwrap_or_else(|| syn::parse_quote!(::ssh_encoding::Error));
+        .unwrap_or_else(|| syn::parse_quote!(#encoding::Error));
     let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
 
     Ok(quote! {
         #[automatically_derived]
-        impl #impl_generics ::ssh_encoding::Decode for #name #type_generics #where_clause {
+        impl #impl_generics #encoding::Decode for #name #type_generics #where_clause {
             type Error = #error_type;
 
-            fn decode(reader: &mut ::ssh_encoding::Decoder<impl ::ssh_encoding::Reader>) -> ::core::result::Result<Self, Self::Error> {
+            fn decode(reader: &mut #encoding::Decoder<impl #encoding::Reader>) -> ::core::result::Result<Self, Self::Error> {
                 #body
             }
         }
@@ -35,9 +36,10 @@ pub(crate) fn try_derive_decode(input: DeriveInput) -> syn::Result<TokenStream> 
 fn derive_for_enum(
     enum_name: &Ident,
     DataEnum { variants, .. }: &DataEnum,
-    discriminant_type: Option<&TokenStream>,
+    attrs: &ContainerAttributes,
 ) -> syn::Result<TokenStream> {
-    let discriminant_type = discriminant_type.ok_or_else(|| {
+    let encoding = &attrs.encoding;
+    let discriminant_type = attrs.discriminant_type.as_ref().ok_or_else(|| {
         syn::Error::new(
             enum_name.span(),
             "enums must have a repr attribute to derive `Decode`",
@@ -58,17 +60,21 @@ fn derive_for_enum(
                         "enum variants must have an explicit discriminant to derive `Decode`",
                     )
                 })?;
-            let body = derive_for_fields(&variant.fields, quote! { #enum_name::#variant_name })?;
+            let body = derive_for_fields(
+                &variant.fields,
+                quote! { #enum_name::#variant_name },
+                encoding,
+            )?;
             Ok(quote! { if discriminant == const { #discriminant } { #body } })
         })
         .collect::<syn::Result<Vec<_>>>()?;
     Ok(quote! {
-        let discriminant = <#discriminant_type as ::ssh_encoding::Decode>::decode(reader)?;
+        let discriminant = <#discriminant_type as #encoding::Decode>::decode(reader)?;
         #(#variant_branches else)* {
             let discriminant = ::core::convert::TryFrom::try_from(discriminant)
-                .map_err(|_| ::ssh_encoding::Error::Overflow)?;
+                .map_err(|_| #encoding::Error::Overflow)?;
             return Err(::core::convert::From::from(
-                ::ssh_encoding::Error::InvalidDiscriminant(discriminant),
+                #encoding::Error::InvalidDiscriminant(discriminant),
             ));
         }
     })
@@ -80,19 +86,18 @@ fn derive_for_enum(
 fn derive_for_fields(
     fields: &syn::Fields,
     output_type_or_variant: TokenStream,
+    encoding: &Path,
 ) -> syn::Result<TokenStream> {
     let mut field_decoders = Vec::with_capacity(fields.len());
 
     for field in fields {
         let attrs = FieldAttributes::try_from(field)?;
         let ty = &field.ty;
-        field_decoders.push(
-            if attrs.length_prefixed {
-                quote! { reader.read_prefixed(|reader| <#ty as ::ssh_encoding::Decode>::decode(reader))? }
-            } else {
-                quote! { <#ty as ::ssh_encoding::Decode>::decode(reader)? }
-            }
-        );
+        field_decoders.push(if attrs.length_prefixed {
+            quote! { reader.read_prefixed(|reader| <#ty as #encoding::Decode>::decode(reader))? }
+        } else {
+            quote! { <#ty as #encoding::Decode>::decode(reader)? }
+        });
     }
 
     let body = match fields {
@@ -159,12 +164,17 @@ mod tests {
             #[ssh(length_prefixed)]
             c: bool
         });
-        let actual = derive_for_fields(&syn::Fields::Named(fields), quote! { Self }).unwrap();
+        let actual = derive_for_fields(
+            &syn::Fields::Named(fields),
+            quote! { Self },
+            &syn::parse_quote!(::wire::encoding),
+        )
+        .unwrap();
         let expected = quote! {
             Self {
-                a: <u32 as ::ssh_encoding::Decode>::decode(reader)?,
-                b: <String as ::ssh_encoding::Decode>::decode(reader)?,
-                c: reader.read_prefixed(|reader| <bool as ::ssh_encoding::Decode>::decode(reader))?
+                a: <u32 as ::wire::encoding::Decode>::decode(reader)?,
+                b: <String as ::wire::encoding::Decode>::decode(reader)?,
+                c: reader.read_prefixed(|reader| <bool as ::wire::encoding::Decode>::decode(reader))?
             }
         };
         assert_eq_tokens!(actual, expected);
@@ -178,7 +188,12 @@ mod tests {
             String,
             bool
         ));
-        let actual = derive_for_fields(&syn::Fields::Unnamed(fields), quote! { Self }).unwrap();
+        let actual = derive_for_fields(
+            &syn::Fields::Unnamed(fields),
+            quote! { Self },
+            &syn::parse_quote!(::ssh_encoding),
+        )
+        .unwrap();
         let expected = quote! {
             Self (
                 <u32 as ::ssh_encoding::Decode>::decode(reader)?,
@@ -191,7 +206,12 @@ mod tests {
 
     #[test]
     fn test_derive_for_fields_unit() {
-        let actual = derive_for_fields(&syn::Fields::Unit, quote! { Self }).unwrap();
+        let actual = derive_for_fields(
+            &syn::Fields::Unit,
+            quote! { Self },
+            &syn::parse_quote!(::ssh_encoding),
+        )
+        .unwrap();
         let expected = quote! { Self };
         assert_eq_tokens!(actual, expected);
     }
@@ -202,7 +222,11 @@ mod tests {
             #[ssh(not_a_valid_attribute)]
             a: u32,
         });
-        let actual = derive_for_fields(&syn::Fields::Named(fields), quote! { Self });
+        let actual = derive_for_fields(
+            &syn::Fields::Named(fields),
+            quote! { Self },
+            &syn::parse_quote!(::ssh_encoding),
+        );
         assert!(actual.is_err());
         assert!(
             actual

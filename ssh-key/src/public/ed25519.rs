@@ -20,7 +20,7 @@ use encoding::{Decode, Encode};
 ///
 /// [RFC8709 § 4]: https://datatracker.ietf.org/doc/html/rfc8709#section-4
 #[derive(Copy, Clone, Debug, Decode, Encode, Eq, Hash, PartialEq, PartialOrd, Ord)]
-#[ssh(length_prefixed, error = Error)]
+#[ssh(crate = encoding, length_prefixed, error = Error)]
 pub struct Ed25519PublicKey(pub [u8; Self::BYTE_SIZE]);
 
 impl Ed25519PublicKey {
