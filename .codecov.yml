@@ -1,0 +1,26 @@
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true
+
+comment:
+  layout: "header, diff, components, files"
+
+component_management:
+  individual_components:
+    - component_id: ssh-cipher
+      paths:
+        - ssh-cipher/src/**
+    - component_id: ssh-derive
+      paths:
+        - ssh-derive/src/**
+    - component_id: ssh-encoding
+      paths:
+        - ssh-encoding/src/**
+    - component_id: ssh-key
+      paths:
+        - ssh-key/src/**
