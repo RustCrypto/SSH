@@ -1,6 +1,6 @@
 [package]
 name = "ssh-key"
-version = "0.7.0-rc.13"
+version = "0.7.0"
 description = """
 Pure Rust implementation of SSH key file format decoders/encoders as described
 in RFC4251/RFC4253 and OpenSSH key formats, as well as "sshsig" signatures and
@@ -31,6 +31,8 @@ zeroize = { version = "1.9", default-features = false }
 # optional dependencies
 argon2 = { version = "0.6", optional = true, default-features = false, features = ["alloc"] }
 bcrypt-pbkdf = { version = "0.11", optional = true, default-features = false, features = ["alloc"] }
+# ed25519-dalek 3.0.0 allows curve25519-dalek 5.0.0, affected by RUSTSEC-2026-0620.
+curve25519-dalek = { version = "5.1", optional = true, default-features = false }
 dsa = { version = "0.7", optional = true, default-features = false, features = ["hazmat"] }
 ed25519-dalek = { version = "3", optional = true, default-features = false }
 hex = { version = "0.4", optional = true, default-features = false, features = ["alloc"] }
@@ -59,7 +61,7 @@ std = ["alloc"]
 crypto = ["ed25519", "p256", "p384", "p521", "rsa"] # NOTE: `dsa` is obsolete/weak
 dsa = ["dep:dsa", "dep:sha1", "alloc", "encoding/bigint", "signature/rand_core"]
 ecdsa = ["dep:sec1"]
-ed25519 = ["dep:ed25519-dalek", "rand_core", "sha2"]
+ed25519 = ["dep:curve25519-dalek", "dep:ed25519-dalek", "rand_core", "sha2"]
 encryption = [
     "dep:bcrypt-pbkdf",
     "alloc",
