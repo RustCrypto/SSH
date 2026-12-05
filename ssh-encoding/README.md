@@ -3,6 +3,7 @@
 [![crate][crate-image]][crate-link]
 [![Docs][docs-image]][docs-link]
 [![Build Status][build-image]][build-link]
+[![Code coverage][coverage-image]][coverage-link]
 ![Apache2/MIT licensed][license-image]
 ![Rust Version][rustc-image]
 [![Project Chat][chat-image]][chat-link]
@@ -73,6 +74,8 @@ dual licensed as above, without any additional terms or conditions.
 [chat-link]: https://rustcrypto.zulipchat.com/#narrow/stream/346919-SSH
 [build-image]: https://github.com/RustCrypto/SSH/actions/workflows/ssh-encoding.yml/badge.svg
 [build-link]: https://github.com/RustCrypto/SSH/actions/workflows/ssh-encoding.yml
+[coverage-image]: https://codecov.io/gh/RustCrypto/SSH/branch/master/graph/badge.svg?component=ssh-encoding
+[coverage-link]: https://app.codecov.io/gh/RustCrypto/SSH/tree/master/ssh-encoding%2Fsrc
 
 [//]: # (links)
 
