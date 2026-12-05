@@ -79,6 +79,34 @@ fn ed25519_sign_and_verify() {
         .unwrap();
     cert_builder.comment(COMMENT).unwrap();
 
+    // Rejected updates must identify the field and preserve the value that gets signed.
+    for (error, name) in [
+        (cert_builder.serial(0).unwrap_err(), "serial"),
+        (cert_builder.key_id("replacement").unwrap_err(), "key id"),
+        (
+            cert_builder
+                .critical_option(CRITICAL_EXTENSION_1.0, "replacement")
+                .unwrap_err(),
+            "critical options",
+        ),
+        (
+            cert_builder
+                .extension(EXTENSION_1.0, "replacement")
+                .unwrap_err(),
+            "extensions",
+        ),
+        (cert_builder.comment("replacement").unwrap_err(), "comment"),
+    ] {
+        let ssh_key::Error::CertificateFieldInvalid(field) = error else {
+            panic!("unexpected error for {name}: {error}");
+        };
+        assert_eq!(field.as_ref(), name);
+        assert_eq!(
+            error.to_string(),
+            format!("certificate field invalid: {name}")
+        );
+    }
+
     let cert = cert_builder.sign(&ca_key).unwrap();
     assert_eq!(cert.algorithm(), Algorithm::Ed25519);
     assert_eq!(cert.nonce(), &hex!("321fdf7e0a2afe803308f394f54c6abe"));
