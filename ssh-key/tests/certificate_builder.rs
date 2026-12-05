@@ -3,14 +3,20 @@
 #![cfg(all(
     feature = "alloc",
     feature = "rand_core",
-    any(feature = "ed25519", feature = "p256")
+    any(
+        feature = "ed25519",
+        feature = "p256",
+        feature = "p384",
+        feature = "p521"
+    )
 ))]
 
 use chacha20::{ChaCha8Rng, rand_core::SeedableRng};
+#[cfg(any(feature = "ed25519", feature = "p256"))]
 use hex_literal::hex;
 use ssh_key::{Algorithm, PrivateKey, certificate};
 
-#[cfg(feature = "p256")]
+#[cfg(any(feature = "p256", feature = "p384", feature = "p521"))]
 use ssh_key::EcdsaCurve;
 
 #[cfg(all(feature = "ed25519", feature = "rsa"))]
@@ -103,34 +109,49 @@ fn ed25519_sign_and_verify() {
     decoded.verify_signature().unwrap();
 }
 
-#[cfg(feature = "p256")]
 #[test]
-fn ecdsa_nistp256_sign_and_verify() {
-    let mut rng = ChaCha8Rng::from_seed(PRNG_SEED);
+fn generated_keys_sign_certificates() {
+    for algorithm in [
+        #[cfg(feature = "ed25519")]
+        Algorithm::Ed25519,
+        #[cfg(feature = "p256")]
+        Algorithm::from(EcdsaCurve::NistP256),
+        #[cfg(feature = "p384")]
+        Algorithm::from(EcdsaCurve::NistP384),
+        #[cfg(feature = "p521")]
+        Algorithm::from(EcdsaCurve::NistP521),
+        #[cfg(all(feature = "mldsa", feature = "ed25519"))]
+        Algorithm::MlDsa44Ed25519,
+    ] {
+        let mut rng = ChaCha8Rng::from_seed(PRNG_SEED);
+        let ca = PrivateKey::random(&mut rng, algorithm.clone()).unwrap();
+        let subject = PrivateKey::random(&mut rng, algorithm.clone()).unwrap();
+        let mut builder = certificate::Builder::new_with_random_nonce(
+            &mut rng,
+            subject.public_key(),
+            ISSUED_AT,
+            EXPIRES_AT,
+        )
+        .unwrap();
+        builder.all_principals_valid().unwrap();
+        builder.cert_type(certificate::CertType::Host).unwrap();
 
-    let algorithm = Algorithm::Ecdsa {
-        curve: EcdsaCurve::NistP256,
-    };
-    let ca_key = PrivateKey::random(&mut rng, algorithm.clone()).unwrap();
-    let subject_key = PrivateKey::random(&mut rng, algorithm.clone()).unwrap();
-    let mut cert_builder = certificate::Builder::new_with_random_nonce(
-        &mut rng,
-        subject_key.public_key(),
-        ISSUED_AT,
-        EXPIRES_AT,
-    )
-    .unwrap();
-    cert_builder.all_principals_valid().unwrap();
-    let cert = cert_builder.sign(&ca_key).unwrap();
-
-    assert_eq!(cert.algorithm(), algorithm);
-    assert!(cert.valid_principals().is_empty());
-    assert_eq!(cert.nonce(), &hex!("321fdf7e0a2afe803308f394f54c6abe"));
-    assert_eq!(cert.public_key(), subject_key.public_key().key_data());
-    assert_eq!(cert.signature_key(), ca_key.public_key().key_data());
-
-    let ca_fingerprint = ca_key.fingerprint(Default::default());
-    assert!(cert.validate_at(VALID_AT, &[ca_fingerprint]).is_ok());
+        let cert = builder.sign(&ca).unwrap();
+        let decoded = ssh_key::Certificate::from_openssh(&cert.to_openssh().unwrap()).unwrap();
+        assert_eq!(decoded.algorithm(), algorithm);
+        assert_eq!(decoded.cert_type(), certificate::CertType::Host);
+        assert!(decoded.valid_principals().is_empty());
+        assert_eq!(decoded, cert);
+        #[cfg(feature = "p256")]
+        if algorithm == EcdsaCurve::NistP256.into() {
+            assert_eq!(decoded.nonce(), &hex!("321fdf7e0a2afe803308f394f54c6abe"));
+        }
+        assert_eq!(decoded.public_key(), subject.public_key().key_data());
+        assert_eq!(decoded.signature_key(), ca.public_key().key_data());
+        decoded
+            .validate_at(VALID_AT, &[ca.fingerprint(Default::default())])
+            .unwrap();
+    }
 }
 
 #[cfg(feature = "ed25519")]

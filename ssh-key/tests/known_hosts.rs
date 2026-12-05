@@ -2,13 +2,16 @@
 
 #![cfg(all(feature = "ecdsa", feature = "std"))]
 
-use ssh_key::known_hosts::{HostPatterns, KnownHosts, Marker};
+use ssh_key::known_hosts::{Entry, HostPatterns, KnownHosts, Marker};
 
 // TODO(tarcieri): test file permissions
 #[test]
 fn read_example_file() {
     let known_hosts = KnownHosts::read_file("./tests/examples/known_hosts").unwrap();
     assert_eq!(known_hosts.len(), 4);
+    for entry in &known_hosts {
+        assert_eq!(&entry.to_string().parse::<Entry>().unwrap(), entry);
+    }
 
     assert_eq!(known_hosts[0].marker(), None);
     assert_eq!(

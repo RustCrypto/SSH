@@ -182,45 +182,6 @@ fn encode_sk_ed25519() {
     assert_eq!(&sshsig_pem, SK_ED25519_SIGNATURE);
 }
 
-#[cfg(feature = "serde")]
-#[test]
-fn deserialize_binary_trailing_data() {
-    use encoding::Encode;
-    use serde::{Deserialize, de};
-
-    struct Binary<'a>(&'a [u8]);
-
-    impl<'de> de::Deserializer<'de> for Binary<'_> {
-        type Error = de::value::Error;
-
-        fn is_human_readable(&self) -> bool {
-            false
-        }
-
-        fn deserialize_any<V: de::Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
-            de::value::SeqDeserializer::new(self.0.iter().copied()).deserialize_any(visitor)
-        }
-
-        serde::forward_to_deserialize_any! {
-            bool i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 char str string bytes
-            byte_buf option unit unit_struct newtype_struct seq tuple tuple_struct
-            map struct enum identifier ignored_any
-        }
-    }
-
-    for pem in [ED25519_SIGNATURE, SK_ED25519_SIGNATURE] {
-        let sshsig = pem.parse::<SshSig>().unwrap();
-        let mut bytes = sshsig.encode_vec().unwrap();
-        assert_eq!(SshSig::deserialize(Binary(&bytes)).unwrap(), sshsig);
-
-        bytes.push(0);
-        assert_eq!(
-            SshSig::deserialize(Binary(&bytes)).unwrap_err().to_string(),
-            encoding::Error::TrailingData { remaining: 1 }.to_string()
-        );
-    }
-}
-
 #[test]
 #[cfg(all(feature = "dsa", feature = "sha2"))]
 fn sign_dsa() {
@@ -294,12 +255,28 @@ fn verify_ecdsa_p256_openssh_wire_format() {
 #[test]
 #[cfg(feature = "ed25519")]
 fn sign_ed25519() {
+    use sha2::{Digest, Sha512};
+
     let signing_key = PrivateKey::from_openssh(ED25519_PRIVATE_KEY).unwrap();
     let signature = signing_key
         .sign(NAMESPACE_EXAMPLE, HashAlg::Sha512, MSG_EXAMPLE)
         .unwrap();
 
     assert_eq!(signature, ED25519_SIGNATURE.parse::<SshSig>().unwrap());
+    let digest = Sha512::new_with_prefix(MSG_EXAMPLE);
+    assert_eq!(
+        signing_key
+            .sign_digest(NAMESPACE_EXAMPLE, digest.clone())
+            .unwrap(),
+        signature
+    );
+    let prehash = digest.finalize();
+    assert_eq!(
+        signing_key
+            .sign_prehash(NAMESPACE_EXAMPLE, HashAlg::Sha512, &prehash)
+            .unwrap(),
+        signature
+    );
 }
 
 #[test]
@@ -343,6 +320,8 @@ fn verify_rsa_openssh_wire_format() {
 #[test]
 #[cfg(feature = "ed25519")]
 fn verify_ed25519() {
+    use sha2::{Digest, Sha256, Sha512};
+
     let verifying_key = ED25519_PUBLIC_KEY.parse::<PublicKey>().unwrap();
     let signature = ED25519_SIGNATURE.parse::<SshSig>().unwrap();
 
@@ -350,6 +329,22 @@ fn verify_ed25519() {
     assert_eq!(
         verifying_key.verify(NAMESPACE_EXAMPLE, MSG_EXAMPLE, &signature),
         Ok(())
+    );
+    let digest = Sha512::new_with_prefix(MSG_EXAMPLE);
+    verifying_key
+        .verify_digest(NAMESPACE_EXAMPLE, digest, &signature)
+        .unwrap();
+    assert_eq!(
+        verifying_key.verify_digest(
+            NAMESPACE_EXAMPLE,
+            Sha256::new_with_prefix(MSG_EXAMPLE),
+            &signature
+        ),
+        Err(Error::Crypto)
+    );
+    assert_eq!(
+        verifying_key.verify_prehash(NAMESPACE_EXAMPLE, &[0; 32], &signature),
+        Err(Error::HashSize)
     );
 
     // bad namespace

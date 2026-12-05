@@ -8,7 +8,9 @@ use ssh_key::{Algorithm, Cipher, KdfAlg, PrivateKey};
 #[cfg(any(feature = "p256", feature = "p384", feature = "p521"))]
 use ssh_key::EcdsaCurve;
 #[cfg(feature = "alloc")]
-use ssh_key::{LineEnding, PublicKey};
+use ssh_key::LineEnding;
+#[cfg(any(feature = "alloc", feature = "ed25519"))]
+use ssh_key::PublicKey;
 #[cfg(all(feature = "sha2", feature = "std"))]
 use std::{io, path::PathBuf, process};
 
@@ -133,6 +135,16 @@ fn validate_dsa(key: PrivateKey) {
     assert!(key.kdf().is_none());
 
     let dsa_keypair = key.key_data().dsa().unwrap();
+    #[cfg(feature = "dsa")]
+    {
+        let native = dsa::SigningKey::try_from(dsa_keypair.clone()).unwrap();
+        check_native_public(
+            ssh_key::public::DsaPublicKey::try_from(native.verifying_key()).unwrap(),
+            include_str!("examples/id_dsa_1024.pub"),
+        );
+        let imported = ssh_key::private::DsaKeypair::try_from(native).unwrap();
+        assert_eq!(PrivateKey::from(imported).key_data(), key.key_data());
+    }
     assert_eq!(
         &hex!(
             "dc3d89250ed9462114cb2c8d4816e3a511aaff1b06b0e01de17c1cb04e581bcab97176471d89fd7ca1817
@@ -348,6 +360,16 @@ fn validate_ed25519(key: PrivateKey) {
     assert!(key.kdf().is_none());
 
     let ed25519_keypair = key.key_data().ed25519().unwrap();
+    #[cfg(feature = "ed25519")]
+    {
+        let native = ed25519_dalek::SigningKey::try_from(ed25519_keypair.clone()).unwrap();
+        check_native_public(
+            ssh_key::public::Ed25519PublicKey::from(native.verifying_key()),
+            include_str!("examples/id_ed25519.pub"),
+        );
+        let imported = ssh_key::private::Ed25519Keypair::from(native);
+        assert_eq!(PrivateKey::from(imported).key_data(), key.key_data());
+    }
     assert_eq!(
         &hex!("b33eaef37ea2df7caa010defdea34e241f65f1b529a4f43ed14327f5c54aab62"),
         ed25519_keypair.public.as_ref(),
@@ -560,21 +582,27 @@ fn decode_rsa_4096_openssh() {
 #[test]
 fn round_trip_rsa_3072() {
     let private_key = PrivateKey::from_openssh(OPENSSH_RSA_3072_EXAMPLE).unwrap();
-    let rsa_keypair = match private_key.key_data() {
-        ssh_key::private::KeypairData::Rsa(k) => k,
-        _ => unreachable!(),
-    };
-
-    let rsa_private_key = rsa::PrivateKey::try_from(rsa_keypair).unwrap();
-    let rsa_keypair2 = ssh_key::private::RsaKeypair::try_from(&rsa_private_key).unwrap();
-    assert_eq!(rsa_keypair, &rsa_keypair2);
+    let rsa_keypair = private_key.key_data().rsa().unwrap();
+    let native = rsa::PrivateKey::try_from(rsa_keypair.clone()).unwrap();
+    check_native_public(
+        ssh_key::public::RsaPublicKey::try_from(native.to_public_key()).unwrap(),
+        include_str!("examples/id_rsa_3072.pub"),
+    );
+    let imported = ssh_key::private::RsaKeypair::try_from(native).unwrap();
+    assert_eq!(
+        PrivateKey::from(imported).key_data(),
+        private_key.key_data()
+    );
 }
 
 #[cfg(feature = "alloc")]
 #[test]
 fn decode_security_key_private_fields() {
     use encoding::{Decode, Decoder, Encode};
-    use ssh_key::private::KeypairData;
+    use ssh_key::{
+        private::{self, KeypairData},
+        public::KeyData,
+    };
 
     for fixture in [
         include_str!("examples/id_sk_ed25519.pub"),
@@ -585,6 +613,25 @@ fn decode_security_key_private_fields() {
         let mut bytes = public.to_bytes().unwrap();
         0x05u8.encode(&mut bytes).unwrap();
         b"handle".as_slice().encode(&mut bytes).unwrap();
+
+        // New handles have an empty reserved field. Imported keys can carry reserved data.
+        let registered: PrivateKey = match public.key_data() {
+            KeyData::SkEd25519(sk) => private::SkEd25519::new(sk.clone(), 0x05, b"handle")
+                .unwrap()
+                .into(),
+            #[cfg(feature = "ecdsa")]
+            KeyData::SkEcdsaSha2NistP256(sk) => {
+                private::SkEcdsaSha2NistP256::new(sk.clone(), 0x05, b"handle")
+                    .unwrap()
+                    .into()
+            }
+            _ => unreachable!(),
+        };
+        let mut expected = bytes.clone();
+        b"".as_slice().encode(&mut expected).unwrap();
+        assert_eq!(registered.key_data().encode_vec().unwrap(), expected);
+        assert_eq!(registered.public_key().key_data(), public.key_data());
+
         b"reserved".as_slice().encode(&mut bytes).unwrap();
 
         let mut reader = Decoder::from_bytes(&bytes).unwrap();
@@ -599,6 +646,7 @@ fn decode_security_key_private_fields() {
         assert_eq!(key_handle, b"handle");
         assert!(reader.is_finished());
         assert_eq!(keypair.encode_vec().unwrap(), bytes);
+        round_trip_keypair(keypair, &public);
     }
 }
 
@@ -613,14 +661,17 @@ fn decode_custom_algorithm_openssh() {
     assert_eq!(KdfAlg::None, key.kdf().algorithm());
     assert!(key.kdf().is_none());
 
-    let opaque_keypair = key.key_data().other().unwrap();
-    assert_eq!(
-        &hex!("888f24ee17adfed0091e67e485fb9844cfed6072cac1d06390e4005f5015b44f"),
-        opaque_keypair.public.as_ref(),
+    let public = ssh_key::public::OpaquePublicKey::new(
+        hex!("888f24ee17adfed0091e67e485fb9844cfed6072cac1d06390e4005f5015b44f").to_vec(),
+        Algorithm::new("name@example.com").unwrap(),
+    );
+    let expected = ssh_key::private::OpaqueKeypair::new(
+        hex!("986c953b4b5efb3285ff207c1ca5ee39a59047bc488fbc3b1ef036efc7575c75").to_vec(),
+        public,
     );
     assert_eq!(
-        &hex!("986c953b4b5efb3285ff207c1ca5ee39a59047bc488fbc3b1ef036efc7575c75"),
-        opaque_keypair.private.as_ref(),
+        key.key_data(),
+        &ssh_key::private::KeypairData::Other(expected)
     );
 
     assert_eq!(key.comment().as_bytes(), b"comment@example.com");
@@ -711,7 +762,22 @@ fn round_trip_test(private_key: &str) -> PrivateKey {
     let key2 = PrivateKey::from_openssh(&*pem).unwrap();
     assert_eq!(key, key2);
 
+    round_trip_keypair(key.key_data().clone(), key.public_key());
     key
+}
+
+#[cfg(feature = "alloc")]
+fn round_trip_keypair(keypair: ssh_key::private::KeypairData, public: &PublicKey) {
+    let key = PrivateKey::new(keypair, public.comment().clone()).unwrap();
+    let decoded = PrivateKey::from_bytes(&key.to_bytes().unwrap()).unwrap();
+    assert_eq!(decoded.public_key(), public);
+    assert_eq!(decoded, key);
+}
+
+#[cfg(any(feature = "dsa", feature = "ed25519", feature = "rsa"))]
+fn check_native_public(public: impl Into<PublicKey>, fixture: &str) {
+    let expected = PublicKey::from_openssh(fixture).unwrap();
+    assert_eq!(public.into().key_data(), expected.key_data());
 }
 
 /// Parse PEM encoded using `PrivateKey::to_openssh` using the `ssh-keygen` utility.
