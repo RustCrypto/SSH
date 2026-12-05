@@ -31,4 +31,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv7em-none-eabi
       - run: cargo test --release
+      - run: cargo test --release --no-default-features --features mlkem768x25519-sha256
+      - run: cargo check --target thumbv7em-none-eabi --no-default-features
+      - run: cargo build --target thumbv7em-none-eabi --no-default-features --features mlkem768x25519-sha256

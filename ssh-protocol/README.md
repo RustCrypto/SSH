@@ -14,6 +14,9 @@
 Pure Rust implementation of the SSH protocol as described in [RFC4251]/[RFC4253] as well as
 OpenSSH-specific extensions (WIP).
 
+Includes support for `mlkem768x25519-sha256` key exchange, the post-quantum hybrid method'
+described in [RFC 10042].
+
 ## License
 
 Licensed under either of:
@@ -47,3 +50,4 @@ dual licensed as above, without any additional terms or conditions.
 [RustCrypto]: https://github.com/rustcrypto
 [RFC4251]: https://datatracker.ietf.org/doc/html/rfc4251
 [RFC4253]: https://datatracker.ietf.org/doc/html/rfc4253
+[RFC 10042]: https://www.rfc-editor.org/rfc/rfc10042.html
