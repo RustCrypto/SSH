@@ -15,18 +15,18 @@ use crate::{
 use alloc::vec::Vec;
 use core::fmt::{self, Debug};
 use ctutils::{Choice, CtEq};
-use encoding::{CheckedSum, Decode, Decoder, Encode, Reader, Writer};
+use encoding::{Decode, Decoder, Encode, Reader};
 
 /// An opaque keypair.
 ///
 /// The encoded representation of an `OpaqueKeypair` consists of the encoded representation of its
 /// [`OpaquePublicKey`] followed by the encoded representation of its [`OpaquePrivateKeyBytes`].
-#[derive(Clone)]
+#[derive(Clone, Encode)]
 pub struct OpaqueKeypair {
-    /// The opaque private key
-    pub private: OpaquePrivateKeyBytes,
     /// The opaque public key
     pub public: OpaquePublicKey,
+    /// The opaque private key
+    pub private: OpaquePrivateKeyBytes,
 }
 
 impl OpaqueKeypair {
@@ -34,8 +34,8 @@ impl OpaqueKeypair {
     #[must_use]
     pub fn new(private_key: Vec<u8>, public: OpaquePublicKey) -> Self {
         Self {
-            private: OpaquePrivateKeyBytes(private_key),
             public,
+            private: OpaquePrivateKeyBytes(private_key),
         }
     }
 
@@ -77,19 +77,6 @@ impl Debug for OpaqueKeypair {
     }
 }
 
-impl Encode for OpaqueKeypair {
-    fn encoded_len(&self) -> encoding::Result<usize> {
-        [self.public.encoded_len()?, self.private.encoded_len()?].checked_sum()
-    }
-
-    fn encode(&self, writer: &mut impl Writer) -> encoding::Result<()> {
-        self.public.encode(writer)?;
-        self.private.encode(writer)?;
-
-        Ok(())
-    }
-}
-
 impl From<&OpaqueKeypair> for OpaquePublicKey {
     fn from(keypair: &OpaqueKeypair) -> OpaquePublicKey {
         keypair.public.clone()
@@ -101,11 +88,13 @@ impl From<&OpaqueKeypair> for OpaquePublicKey {
 /// The encoded representation of an `OpaqueKeypairBytes` consists of the encoded representation of
 /// its [`OpaquePublicKeyBytes`] followed by the encoded representation of its
 /// [`OpaquePrivateKeyBytes`].
+#[derive(Decode)]
+#[ssh(error = Error)]
 pub struct OpaqueKeypairBytes {
-    /// The opaque private key
-    pub private: OpaquePrivateKeyBytes,
     /// The opaque public key
     pub public: OpaquePublicKeyBytes,
+    /// The opaque private key
+    pub private: OpaquePrivateKeyBytes,
 }
 
 impl Debug for OpaqueKeypairBytes {
@@ -116,22 +105,12 @@ impl Debug for OpaqueKeypairBytes {
     }
 }
 
-impl Decode for OpaqueKeypairBytes {
-    type Error = Error;
-
-    fn decode(reader: &mut Decoder<impl Reader>) -> Result<Self> {
-        let public = OpaquePublicKeyBytes::decode(reader)?;
-        let private = OpaquePrivateKeyBytes::decode(reader)?;
-
-        Ok(Self { public, private })
-    }
-}
-
 /// An opaque private key.
 ///
 /// The encoded representation of an `OpaquePrivateKeyBytes` consists of a 4-byte length prefix,
 /// followed by its byte representation.
-#[derive(Clone, Encode)]
+#[derive(Clone, Decode, Encode)]
+#[ssh(error = Error)]
 pub struct OpaquePrivateKeyBytes(Vec<u8>);
 
 impl AsRef<[u8]> for OpaquePrivateKeyBytes {
@@ -150,14 +129,6 @@ impl Debug for OpaquePrivateKeyBytes {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("OpaquePrivateKeyBytes")
             .finish_non_exhaustive()
-    }
-}
-
-impl Decode for OpaquePrivateKeyBytes {
-    type Error = Error;
-
-    fn decode(reader: &mut Decoder<impl Reader>) -> Result<Self> {
-        Ok(Self(Vec::decode(reader)?))
     }
 }
 
