@@ -4,6 +4,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.4.0 (2026-12-04)
+### Changed
+- Raise the minimum supported Rust version from 1.85 to 1.87 ([#610])
+- Update the optional `encoding` feature to `ssh-encoding` v0.4. When decoding a
+  `Cipher`, pass a `&mut Decoder<impl Reader>` to `Decode::decode` ([#618], [#668])
+
+### Fixed
+- Implement `BlockModeDecrypt::decrypt_with_backend` for `Decryptor`. Both CBC and CTR
+  now support decrypting from one buffer into another without panicking ([#640])
+- Check key and IV lengths against the selected cipher in `Encryptor::new` and
+  `Decryptor::new`. A mismatched key returns `Error::KeySize` and a mismatched IV
+  returns `Error::IvSize` ([#642])
+- Correct the key order in the `ChaCha20Poly1305` packet encryption documentation and
+  example. The first 32 bytes encrypt the body and derive the Poly1305 key. The last
+  32 bytes encrypt the packet length ([#649])
+
+### Security
+- Require `ctutils` v0.4.8 for the `chacha20poly1305` feature, including upstream
+  constant-time fixes for mask generation and `u128` comparisons ([#610], [RUSTSEC-2026-0385])
+
+[#610]: https://github.com/RustCrypto/SSH/pull/610
+[#618]: https://github.com/RustCrypto/SSH/pull/618
+[#640]: https://github.com/RustCrypto/SSH/pull/640
+[#642]: https://github.com/RustCrypto/SSH/pull/642
+[#649]: https://github.com/RustCrypto/SSH/pull/649
+[#668]: https://github.com/RustCrypto/SSH/pull/668
+[RUSTSEC-2026-0385]: https://rustsec.org/advisories/RUSTSEC-2026-0385.html
+
 ## 0.3.0 (2026-06-28)
 ### Added
 - `Decryptor` and `Encryptor` ([#253], [#533], [#534])

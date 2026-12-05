@@ -23,7 +23,7 @@ version = "0.4"
 features = ["base64", "derive", "digest", "pem", "ctutils", "zeroize"]
 
 [dependencies]
-cipher = { package = "ssh-cipher", version = "0.4.0-rc.0", features = ["encoding", "zeroize"] }
+cipher = { package = "ssh-cipher", version = "0.4", features = ["encoding", "zeroize"] }
 ctutils = { version = "0.4.8", default-features = false }
 signature = { version = "3", default-features = false }
 zeroize = { version = "1.9", default-features = false }
