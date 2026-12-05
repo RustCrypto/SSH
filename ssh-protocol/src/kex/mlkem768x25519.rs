@@ -16,7 +16,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 /// Client ephemeral public keys (`C_INIT`), encoded together as one SSH string.
 #[derive(Clone, Debug, Decode, Encode, Eq, PartialEq)]
-#[ssh(length_prefixed)]
+#[ssh(crate = encoding, length_prefixed)]
 pub struct Init {
     mlkem: [u8; 1184],
     x25519: [u8; 32],
@@ -24,7 +24,7 @@ pub struct Init {
 
 /// Server ciphertext and ephemeral public key (`S_REPLY`), encoded together as one SSH string.
 #[derive(Clone, Debug, Decode, Encode, Eq, PartialEq)]
-#[ssh(length_prefixed)]
+#[ssh(crate = encoding, length_prefixed)]
 pub struct Reply {
     mlkem: [u8; 1088],
     x25519: [u8; 32],
@@ -94,7 +94,7 @@ fn agree(secret: EphemeralSecret, peer: [u8; 32]) -> Result<x25519_dalek::Shared
 
 /// The combined shared secret `K`. [`Encode`] writes it as a 32-byte SSH string.
 #[derive(Encode)]
-#[ssh(length_prefixed)]
+#[ssh(crate = encoding, length_prefixed)]
 pub struct Secret([u8; 32]);
 
 impl Secret {

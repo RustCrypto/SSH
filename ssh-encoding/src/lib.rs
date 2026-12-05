@@ -115,6 +115,8 @@
 //! implement [`Decode`] and [`Encode`] respectively.
 //!
 //! To use this functionality, enable the `derive` crate feature for `ssh-encoding`.
+//! If you import `ssh-encoding` under another name, specify its path on the type,
+//! e.g. `#[ssh(crate = encoding)]`. Both derives use this path.
 //!
 //! ### Example
 //!
@@ -258,4 +260,28 @@ fn vec_zeroed(len: usize) -> Result<Vec<u8>> {
     let mut buffer = vec_with_reserve(len)?;
     buffer.resize(len, 0);
     Ok(buffer)
+}
+
+#[cfg(all(test, feature = "derive"))]
+mod tests {
+    use crate as wire;
+    use wire::{Decode, Decoder, Encode};
+
+    #[test]
+    fn derive_with_crate_alias() -> wire::Result<()> {
+        #[derive(Debug, Decode, Encode, PartialEq)]
+        #[repr(u8)]
+        #[ssh(crate = wire, length_prefixed)]
+        enum Message {
+            Data(#[ssh(length_prefixed)] u8) = 1,
+        }
+
+        let mut buf = [0; 10];
+        let value = Message::Data(42);
+        assert_eq!(value.encoded_len()?, buf.len());
+        value.encode(&mut buf.as_mut_slice())?;
+        assert_eq!(buf, [0, 0, 0, 6, 1, 0, 0, 0, 1, 42]);
+        assert_eq!(Message::decode(&mut Decoder::from_bytes(&buf)?)?, value);
+        Ok(())
+    }
 }

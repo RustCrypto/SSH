@@ -18,6 +18,7 @@ use rand_core::CryptoRng;
 ///
 /// Described in [FIPS 186-4 § 4.1](https://csrc.nist.gov/publications/detail/fips/186/4/final).
 #[derive(Clone, Encode)]
+#[ssh(crate = encoding)]
 pub struct DsaPrivateKey {
     /// Integer representing a DSA private key.
     inner: Mpint,
@@ -130,6 +131,7 @@ impl From<&DsaPrivateKey> for Uint {
 
 /// Digital Signature Algorithm (DSA) private/public keypair.
 #[derive(Clone, Encode)]
+#[ssh(crate = encoding)]
 pub struct DsaKeypair {
     /// Public key.
     public: DsaPublicKey,

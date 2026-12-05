@@ -2,6 +2,7 @@ use proc_macro2::TokenStream;
 use quote::quote;
 
 pub(crate) struct ContainerAttributes {
+    pub(crate) encoding: syn::Path,
     pub(crate) length_prefixed: bool,
     pub(crate) discriminant_type: Option<TokenStream>,
     pub(crate) error_type: Option<syn::Type>,
@@ -11,6 +12,7 @@ impl TryFrom<&syn::DeriveInput> for ContainerAttributes {
     type Error = syn::Error;
 
     fn try_from(input: &syn::DeriveInput) -> Result<Self, Self::Error> {
+        let mut encoding = None;
         let mut length_prefixed = false;
         let mut discriminant_type = None;
         let mut error_type = None;
@@ -20,6 +22,11 @@ impl TryFrom<&syn::DeriveInput> for ContainerAttributes {
                     // #[ssh(length_prefixed)]
                     if meta.path.is_ident("length_prefixed") {
                         length_prefixed = true;
+                    } else if meta.path.is_ident("crate") {
+                        if encoding.is_some() {
+                            return Err(meta.error("duplicate `crate` attribute"));
+                        }
+                        encoding = Some(meta.value()?.call(syn::Path::parse_mod_style)?);
                     } else if meta.path.is_ident("error") {
                         if error_type.is_some() {
                             return Err(meta.error("duplicate `error` attribute"));
@@ -70,6 +77,7 @@ impl TryFrom<&syn::DeriveInput> for ContainerAttributes {
         }
 
         Ok(Self {
+            encoding: encoding.unwrap_or_else(|| syn::parse_quote!(::ssh_encoding)),
             length_prefixed,
             discriminant_type,
             error_type,

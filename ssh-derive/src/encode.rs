@@ -19,26 +19,27 @@ fn try_derive_encode_for_struct(
     DataStruct { fields, .. }: &DataStruct,
 ) -> syn::Result<TokenStream> {
     let container_attributes = ContainerAttributes::try_from(input)?;
+    let encoding = &container_attributes.encoding;
     let names = fields_variables(fields, true);
-    let (field_lengths, field_encoders) = derive_for_fields(fields, names)?;
+    let (field_lengths, field_encoders) = derive_for_fields(fields, names, encoding)?;
     let (length_prefix_len, length_prefix_encoder) =
-        maybe_length_prefix(container_attributes.length_prefixed);
+        maybe_length_prefix(container_attributes.length_prefixed, encoding);
     let struct_name = &input.ident;
     let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
 
     let writer = writer_ident();
     Ok(quote! {
         #[automatically_derived]
-        impl #impl_generics ::ssh_encoding::Encode for #struct_name #type_generics #where_clause {
-            fn encoded_len(&self) -> ::ssh_encoding::Result<usize> {
-                use ::ssh_encoding::CheckedSum;
+        impl #impl_generics #encoding::Encode for #struct_name #type_generics #where_clause {
+            fn encoded_len(&self) -> #encoding::Result<usize> {
+                use #encoding::CheckedSum;
                 [
                     #length_prefix_len
                     #(#field_lengths),*
                 ].checked_sum()
             }
 
-            fn encode(&self, #writer: &mut impl ::ssh_encoding::Writer) -> ::ssh_encoding::Result<()> {
+            fn encode(&self, #writer: &mut impl #encoding::Writer) -> #encoding::Result<()> {
                 #length_prefix_encoder
                 #(#field_encoders)*
                 Ok(())
@@ -53,6 +54,7 @@ fn try_derive_encode_for_enum(
 ) -> syn::Result<TokenStream> {
     let enum_name = &input.ident;
     let container_attributes = ContainerAttributes::try_from(input)?;
+    let encoding = &container_attributes.encoding;
     let (length_arms, encode_arms) =
         derive_for_variants(&container_attributes, variants.iter(), enum_name)?;
     let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
@@ -60,14 +62,14 @@ fn try_derive_encode_for_enum(
     let writer = writer_ident();
     Ok(quote! {
         #[automatically_derived]
-        impl #impl_generics ::ssh_encoding::Encode for #enum_name #type_generics #where_clause {
-            fn encoded_len(&self) -> ::ssh_encoding::Result<usize> {
-                use ::ssh_encoding::CheckedSum;
+        impl #impl_generics #encoding::Encode for #enum_name #type_generics #where_clause {
+            fn encoded_len(&self) -> #encoding::Result<usize> {
+                use #encoding::CheckedSum;
                 match self {
                     #(#length_arms)*
                 }
             }
-            fn encode(&self, #writer: &mut impl ::ssh_encoding::Writer) -> ::ssh_encoding::Result<()> {
+            fn encode(&self, #writer: &mut impl #encoding::Writer) -> #encoding::Result<()> {
                 match self {
                     #(#encode_arms)*
                 }
@@ -83,6 +85,7 @@ fn try_derive_encode_for_enum(
 fn derive_for_fields(
     fields: &syn::Fields,
     names: Vec<TokenStream>,
+    encoding: &syn::Path,
 ) -> syn::Result<(Vec<TokenStream>, Vec<TokenStream>)> {
     let writer = writer_ident();
     let mut lengths = Vec::new();
@@ -90,11 +93,11 @@ fn derive_for_fields(
     for (field, name) in fields.iter().zip(names) {
         let attrs = FieldAttributes::try_from(field)?;
         if attrs.length_prefixed {
-            lengths.push(quote! { ::ssh_encoding::Encode::encoded_len_prefixed(#name)? });
-            encoders.push(quote! { ::ssh_encoding::Encode::encode_prefixed(#name, #writer)?; });
+            lengths.push(quote! { #encoding::Encode::encoded_len_prefixed(#name)? });
+            encoders.push(quote! { #encoding::Encode::encode_prefixed(#name, #writer)?; });
         } else {
-            lengths.push(quote! { ::ssh_encoding::Encode::encoded_len(#name)? });
-            encoders.push(quote! { ::ssh_encoding::Encode::encode(#name, #writer)?; });
+            lengths.push(quote! { #encoding::Encode::encoded_len(#name)? });
+            encoders.push(quote! { #encoding::Encode::encode(#name, #writer)?; });
         }
     }
 
@@ -106,6 +109,7 @@ fn derive_for_variants<'a>(
     variants: impl Iterator<Item = &'a syn::Variant>,
     enum_name: &'a syn::Ident,
 ) -> syn::Result<(Vec<TokenStream>, Vec<TokenStream>)> {
+    let encoding = &container_attributes.encoding;
     let writer = writer_ident();
     let mut length_arms = Vec::new();
     let mut encode_arms = Vec::new();
@@ -139,14 +143,14 @@ fn derive_for_variants<'a>(
                     "enum variants must have an explicit discriminant to derive `Encode`",
                 )
             })?;
-        let (field_lengths, field_encoders) = derive_for_fields(&variant.fields, names)?;
+        let (field_lengths, field_encoders) = derive_for_fields(&variant.fields, names, encoding)?;
         let (length_prefix_len, length_prefix_encoder) =
-            maybe_length_prefix(container_attributes.length_prefixed);
+            maybe_length_prefix(container_attributes.length_prefixed, encoding);
         length_arms.push(quote! {
             #enum_name::#variant_name #match_variant => {
                 [
                     #length_prefix_len
-                    <#discriminant_type as ::ssh_encoding::Encode>::encoded_len(&const { #discriminant })?,
+                    <#discriminant_type as #encoding::Encode>::encoded_len(&const { #discriminant })?,
                     #(#field_lengths),*
                 ].checked_sum()
             }
@@ -154,7 +158,7 @@ fn derive_for_variants<'a>(
         encode_arms.push(quote! {
             #enum_name::#variant_name #match_variant => {
                 #length_prefix_encoder
-                <#discriminant_type as ::ssh_encoding::Encode>::encode(&const { #discriminant }, #writer)?;
+                <#discriminant_type as #encoding::Encode>::encode(&const { #discriminant }, #writer)?;
                 #(#field_encoders)*
             }
         });
@@ -164,14 +168,14 @@ fn derive_for_variants<'a>(
 }
 
 /// Generate length prefixing code or empty token streams if not needed.
-fn maybe_length_prefix(length_prefix: bool) -> (TokenStream, TokenStream) {
+fn maybe_length_prefix(length_prefix: bool, encoding: &syn::Path) -> (TokenStream, TokenStream) {
     let writer = writer_ident();
     if length_prefix {
         (
-            quote! { ::ssh_encoding::Encode::encoded_len(&0usize)?, },
+            quote! { #encoding::Encode::encoded_len(&0usize)?, },
             quote! {{
-                let len = ::ssh_encoding::Encode::encoded_len(self)? - ::ssh_encoding::Encode::encoded_len(&0usize)?;
-                ::ssh_encoding::Encode::encode(&len, #writer)?;
+                let len = #encoding::Encode::encoded_len(self)? - #encoding::Encode::encoded_len(&0usize)?;
+                #encoding::Encode::encode(&len, #writer)?;
             }},
         )
     } else {
@@ -275,20 +279,21 @@ mod tests {
 
     #[test]
     fn test_maybe_length_prefix() {
-        let (len, encoder) = maybe_length_prefix(true);
+        let encoding = syn::parse_quote!(::wire::encoding);
+        let (len, encoder) = maybe_length_prefix(true, &encoding);
         assert_eq_tokens!(
             len,
-            quote! { ::ssh_encoding::Encode::encoded_len(&0usize)?, }
+            quote! { ::wire::encoding::Encode::encoded_len(&0usize)?, }
         );
         assert_eq_tokens!(
             encoder,
             quote! {{
-                let len = ::ssh_encoding::Encode::encoded_len(self)? - ::ssh_encoding::Encode::encoded_len(&0usize)?;
-                ::ssh_encoding::Encode::encode(&len, writer)?;
+                let len = ::wire::encoding::Encode::encoded_len(self)? - ::wire::encoding::Encode::encoded_len(&0usize)?;
+                ::wire::encoding::Encode::encode(&len, writer)?;
             }}
         );
 
-        let (len, encoder) = maybe_length_prefix(false);
+        let (len, encoder) = maybe_length_prefix(false, &encoding);
         assert_eq_tokens!(len, quote! {});
         assert_eq_tokens!(encoder, quote! {});
     }
@@ -298,7 +303,8 @@ mod tests {
         let fields =
             syn::Fields::Named(syn::parse_quote! {{ a: u8, #[ssh(length_prefixed)] b: &u8 }});
         let names = fields_variables(&fields, true);
-        let (lengths, encoders) = derive_for_fields(&fields, names).unwrap();
+        let (lengths, encoders) =
+            derive_for_fields(&fields, names, &syn::parse_quote!(::ssh_encoding)).unwrap();
         assert_eq_tokens!(
             lengths[0],
             quote! { ::ssh_encoding::Encode::encoded_len(&self.a)? }
@@ -321,7 +327,8 @@ mod tests {
     fn test_derive_for_fields_bad_attribute() {
         let fields = syn::Fields::Named(syn::parse_quote! {{ #[ssh(not_an_attribute)] a: u8 }});
         let names = fields_variables(&fields, true);
-        let err = derive_for_fields(&fields, names).unwrap_err();
+        let err =
+            derive_for_fields(&fields, names, &syn::parse_quote!(::ssh_encoding)).unwrap_err();
         assert_eq!(err.to_string(), "unknown attribute");
     }
 
@@ -331,6 +338,7 @@ mod tests {
         let enum_name = syn::Ident::new("Foo", variant.span());
         let container_attributes = ContainerAttributes {
             discriminant_type: None,
+            encoding: syn::parse_quote!(::ssh_encoding),
             length_prefixed: false,
             error_type: None,
         };
@@ -348,6 +356,7 @@ mod tests {
         let enum_name = syn::Ident::new("Foo", variant.span());
         let container_attributes = ContainerAttributes {
             discriminant_type: Some(quote! { u8 }),
+            encoding: syn::parse_quote!(::ssh_encoding),
             length_prefixed: false,
             error_type: None,
         };
@@ -368,6 +377,7 @@ mod tests {
         let enum_name = syn::Ident::new("Enum", Span::call_site());
         let container_attributes = ContainerAttributes {
             discriminant_type: Some(quote! { u8 }),
+            encoding: syn::parse_quote!(::ssh_encoding),
             length_prefixed: false,
             error_type: None,
         };

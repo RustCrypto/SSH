@@ -73,7 +73,7 @@ impl Encode for OpaquePublicKey {
 /// The encoded representation of an `OpaquePublicKeyBytes` consists of a 4-byte length prefix,
 /// followed by its byte representation.
 #[derive(Clone, Debug, Decode, Encode, Eq, Hash, Ord, PartialEq, PartialOrd)]
-#[ssh(error = Error)]
+#[ssh(crate = encoding, error = Error)]
 pub struct OpaquePublicKeyBytes(Vec<u8>);
 
 impl AsRef<[u8]> for OpaquePublicKeyBytes {

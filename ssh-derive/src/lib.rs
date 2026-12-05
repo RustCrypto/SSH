@@ -25,6 +25,9 @@ use syn::{DeriveInput, parse_macro_input};
 
 /// Derive the [`Decode`][1] trait for a struct or enum.
 ///
+/// Use `#[ssh(crate = path)]` on the type to select the path to `ssh-encoding`.
+/// The default is `::ssh_encoding`.
+///
 /// Use `#[ssh(error = crate::Error)]` on the type to override the default
 /// `ssh_encoding::Error`. The chosen type must implement `From<ssh_encoding::Error>`
 /// and `From` for each field's decoding error.
@@ -39,9 +42,12 @@ pub fn derive_decode(input: TokenStream) -> TokenStream {
     }
 }
 
-/// Derive the [`Encode`][1] trait on a `struct`.
+/// Derive the [`Encode`][1] trait for a struct or enum.
 ///
-/// [1]: https://docs.rs/ssh-derive/latest/ssh-derive/trait.Encode.html
+/// Use `#[ssh(crate = path)]` on the type to select the path to `ssh-encoding`.
+/// The default is `::ssh_encoding`.
+///
+/// [1]: https://docs.rs/ssh-encoding/latest/ssh_encoding/trait.Encode.html
 #[proc_macro_derive(Encode, attributes(ssh))]
 pub fn derive_encode(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -89,5 +95,15 @@ mod tests {
         };
         let err = decode::try_derive_decode(input).expect_err("duplicate error type");
         assert_eq!(err.to_string(), "duplicate `error` attribute");
+    }
+
+    #[test]
+    fn reject_duplicate_crate_path() {
+        let input = syn::parse_quote! {
+            #[ssh(crate = first, crate = second)]
+            struct Message;
+        };
+        let err = encode::try_derive_encode(input).expect_err("duplicate crate path");
+        assert_eq!(err.to_string(), "duplicate `crate` attribute");
     }
 }
