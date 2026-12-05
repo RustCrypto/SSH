@@ -52,6 +52,7 @@ sha2 = { version = "0.11", optional = true, default-features = false }
 hex-literal = "1"
 chacha20 = { version = "0.10", features = ["rng"] }
 getrandom = { version = "0.4", features = ["sys_rng"] }
+serde_test = "1.0.177"
 
 [features]
 default = ["ecdsa", "rand_core", "sha2", "std"]

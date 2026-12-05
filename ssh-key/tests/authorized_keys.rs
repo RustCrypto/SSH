@@ -2,13 +2,19 @@
 
 #![cfg(all(feature = "ecdsa", feature = "std"))]
 
-use ssh_key::AuthorizedKeys;
+use ssh_key::{
+    AuthorizedKeys,
+    authorized_keys::{ConfigOpts, Entry},
+};
 
 // TODO(tarcieri): test file permissions
 #[test]
 fn read_example_file() {
     let authorized_keys = AuthorizedKeys::read_file("./tests/examples/authorized_keys").unwrap();
     assert_eq!(authorized_keys.len(), 5);
+    for entry in &authorized_keys {
+        assert_eq!(&entry.to_string().parse::<Entry>().unwrap(), entry);
+    }
 
     assert_eq!(authorized_keys[0].config_opts().to_string(), "");
     assert_eq!(
@@ -43,9 +49,13 @@ fn read_example_file() {
         b"user3@example.com"
     );
 
-    assert_eq!(
-        authorized_keys[3].config_opts().to_string(),
-        "from=\"10.0.0.?,*.example.com\",no-X11-forwarding"
+    let opts: ConfigOpts = r#"from="10.0.0.?,*.example.com",no-X11-forwarding"#
+        .parse()
+        .unwrap();
+    assert_eq!(authorized_keys[3].config_opts(), &opts);
+    assert!(
+        opts.iter()
+            .eq([r#"from="10.0.0.?,*.example.com""#, "no-X11-forwarding"])
     );
     assert_eq!(
         authorized_keys[3].public_key().to_string(),
