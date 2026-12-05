@@ -8,12 +8,9 @@ use ssh_key::{Algorithm, Cipher, KdfAlg, PrivateKey};
 #[cfg(any(feature = "p256", feature = "p384", feature = "p521"))]
 use ssh_key::EcdsaCurve;
 #[cfg(feature = "alloc")]
-use ssh_key::LineEnding;
+use ssh_key::{LineEnding, PublicKey};
 #[cfg(all(feature = "sha2", feature = "std"))]
-use {
-    ssh_key::PublicKey,
-    std::{io, path::PathBuf, process},
-};
+use std::{io, path::PathBuf, process};
 
 /// DSA OpenSSH-formatted public key
 #[cfg(feature = "alloc")]
@@ -571,6 +568,38 @@ fn round_trip_rsa_3072() {
     let rsa_private_key = rsa::PrivateKey::try_from(rsa_keypair).unwrap();
     let rsa_keypair2 = ssh_key::private::RsaKeypair::try_from(&rsa_private_key).unwrap();
     assert_eq!(rsa_keypair, &rsa_keypair2);
+}
+
+#[cfg(feature = "alloc")]
+#[test]
+fn decode_security_key_private_fields() {
+    use encoding::{Decode, Decoder, Encode};
+    use ssh_key::private::KeypairData;
+
+    for fixture in [
+        include_str!("examples/id_sk_ed25519.pub"),
+        #[cfg(feature = "ecdsa")]
+        include_str!("examples/id_sk_ecdsa_p256.pub"),
+    ] {
+        let public = PublicKey::from_openssh(fixture).unwrap();
+        let mut bytes = public.to_bytes().unwrap();
+        0x05u8.encode(&mut bytes).unwrap();
+        b"handle".as_slice().encode(&mut bytes).unwrap();
+        b"reserved".as_slice().encode(&mut bytes).unwrap();
+
+        let mut reader = Decoder::from_bytes(&bytes).unwrap();
+        let keypair = KeypairData::decode(&mut reader).unwrap();
+        let (flags, key_handle) = match &keypair {
+            KeypairData::SkEd25519(sk) => (sk.flags(), sk.key_handle()),
+            #[cfg(feature = "ecdsa")]
+            KeypairData::SkEcdsaSha2NistP256(sk) => (sk.flags(), sk.key_handle()),
+            _ => unreachable!(),
+        };
+        assert_eq!(flags, 0x05);
+        assert_eq!(key_handle, b"handle");
+        assert!(reader.is_finished());
+        assert_eq!(keypair.encode_vec().unwrap(), bytes);
+    }
 }
 
 #[cfg(feature = "alloc")]

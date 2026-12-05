@@ -2,8 +2,8 @@
 
 use hex_literal::hex;
 #[cfg(feature = "alloc")]
-use ssh_key::public::{Ed25519PublicKey, SkEd25519};
-use ssh_key::{Algorithm, PublicKey};
+use ssh_key::public::SkEd25519;
+use ssh_key::{Algorithm, PublicKey, public::Ed25519PublicKey};
 use std::collections::HashSet;
 #[cfg(all(feature = "ecdsa", feature = "alloc"))]
 use {sec1::consts::U32, ssh_key::public::SkEcdsaSha2NistP256};
@@ -217,6 +217,24 @@ fn decode_ed25519_openssh() {
         "SHA256:UCUiLr7Pjs9wFFJMDByLgc3NrtdU344OgUM45wZPcIQ",
         &key.fingerprint(Default::default()).to_string(),
     );
+}
+
+#[test]
+fn reject_invalid_ed25519_key_lengths() {
+    use encoding::{Decode, Decoder, Error};
+
+    let mut bytes = [0u8; 4 + Ed25519PublicKey::BYTE_SIZE + 1];
+    for (len, error) in [
+        (31u32, Error::Length),
+        (33, Error::TrailingData { remaining: 1 }),
+    ] {
+        bytes[..4].copy_from_slice(&len.to_be_bytes());
+        let mut reader = Decoder::from_bytes(&bytes).unwrap();
+        assert_eq!(
+            Ed25519PublicKey::decode(&mut reader),
+            Err(ssh_key::Error::Encoding(error))
+        );
+    }
 }
 
 #[cfg(feature = "alloc")]
