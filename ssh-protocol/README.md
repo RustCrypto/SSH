@@ -14,8 +14,8 @@
 Pure Rust implementation of the SSH protocol as described in [RFC4251]/[RFC4253] as well as
 OpenSSH-specific extensions (WIP).
 
-Includes support for `mlkem768x25519-sha256` key exchange, the post-quantum hybrid method'
-described in [RFC 10042].
+Enable the `mlkem768x25519-sha256` feature for the hybrid ML-KEM-768 and X25519 key exchange
+described in [RFC 10042]. It works with default features disabled and requires no allocator.
 
 ## License
 
