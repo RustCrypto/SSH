@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.4.1 (2026-12-05)
+### Added
+- With the `derive` feature, use `#[ssh(crate = path)]` to point the `Encode` and `Decode`
+  derives at a renamed or re-exported `ssh-encoding` crate ([#676])
+
+### Changed
+- The `derive` feature now requires `ssh-derive` 0.4.1 or later in the 0.4 series ([#677])
+
+[#676]: https://github.com/RustCrypto/SSH/pull/676
+[#677]: https://github.com/RustCrypto/SSH/pull/677
+
 ## 0.4.0 (2026-12-04)
 ### Added
 - `Decoder<R>` for bounded, nested decoding without allocation. Use `read_nested` for a
