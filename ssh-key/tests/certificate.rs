@@ -76,6 +76,19 @@ const _: () = {
     let _: fn(&Certificate) -> Options<'_> = Certificate::extensions;
 };
 
+#[cfg(feature = "rsa")]
+#[test]
+fn rsa_16384_ca_requires_large_keys() {
+    let cert = Certificate::from_openssh(include_str!(
+        "examples/id_ed25519-cert-with-rsa16384-ca.pub"
+    ))
+    .unwrap();
+    let ca = cert.signature_key().rsa().unwrap();
+    let enabled = cfg!(feature = "rsa-large-keys");
+    assert_eq!(rsa::PublicKey::try_from(ca).is_ok(), enabled);
+    assert_eq!(cert.verify_signature().is_ok(), enabled);
+}
+
 #[test]
 fn valid_principals_limit() {
     let original = Certificate::from_openssh(ED25519_CERT_EXAMPLE)
