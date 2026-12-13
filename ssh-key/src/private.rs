@@ -442,6 +442,10 @@ impl PrivateKey {
 
     /// Write private key as an OpenSSH-formatted PEM file.
     ///
+    /// On Unix, a newly created file is opened with mode `0o600`, subject to
+    /// the process's umask. If the file already exists, it is truncated without
+    /// changing its permissions.
+    ///
     /// # Errors
     /// - Returns [`Error::Io`] on I/O errors.
     /// - Returns [`Error::Encoding`] in the event of an encoding error.
