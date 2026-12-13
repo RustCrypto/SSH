@@ -12,7 +12,10 @@ use ssh_key::LineEnding;
 #[cfg(any(feature = "alloc", feature = "ed25519"))]
 use ssh_key::PublicKey;
 #[cfg(all(feature = "sha2", feature = "std"))]
-use std::{io, path::PathBuf, process};
+mod common;
+
+#[cfg(all(feature = "sha2", feature = "std"))]
+use std::{io, process};
 
 /// DSA OpenSSH-formatted public key
 #[cfg(feature = "alloc")]
@@ -101,13 +104,6 @@ const OPENSSH_OVERPADDED_PUTTYGEN_EXAMPLE: &str = include_str!("examples/puttyge
 /// OpenSSH-formatted private key with a non-UTF-8 comment
 #[cfg(feature = "alloc")]
 const OPENSSH_NON_UTF8_COMMENT_EXAMPLE: &str = include_str!("examples/non_utf8_comment");
-
-/// Get a path into the `tests/scratch` directory.
-#[cfg(all(feature = "sha2", feature = "std"))]
-#[must_use]
-pub fn scratch_path(filename: &str) -> PathBuf {
-    PathBuf::from(&format!("tests/scratch/{}", filename))
-}
 
 #[cfg(feature = "alloc")]
 #[test]
@@ -783,20 +779,16 @@ fn check_native_public(public: impl Into<PublicKey>, fixture: &str) {
 /// Parse PEM encoded using `PrivateKey::to_openssh` using the `ssh-keygen` utility.
 #[cfg(all(feature = "sha2", feature = "std"))]
 fn encoding_integration_test(private_key: PrivateKey) {
-    let fingerprint = private_key
-        .fingerprint(Default::default())
-        .to_string()
-        .replace(':', "-")
-        .replace('/', "_");
-
-    let path = scratch_path(&fingerprint);
+    let dir = common::TempDir::new().unwrap();
+    let path = dir.path().join("key");
 
     private_key
         .write_openssh_file(&path, LineEnding::LF)
         .unwrap();
 
     let public_key = match process::Command::new("ssh-keygen")
-        .args(["-y", "-f", path.to_str().unwrap()])
+        .args(["-y", "-f"])
+        .arg(&path)
         .output()
     {
         Ok(output) => {

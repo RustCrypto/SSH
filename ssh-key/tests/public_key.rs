@@ -12,7 +12,10 @@ use {sec1::consts::U32, ssh_key::public::SkEcdsaSha2NistP256};
 use ssh_key::EcdsaCurve;
 
 #[cfg(all(feature = "sha2", feature = "std"))]
-use std::{fs, path::PathBuf};
+mod common;
+
+#[cfg(all(feature = "sha2", feature = "std"))]
+use std::fs;
 
 /// DSA OpenSSH-formatted public key
 #[cfg(feature = "alloc")]
@@ -51,13 +54,6 @@ const OPENSSH_SK_ED25519_EXAMPLE: &str = include_str!("examples/id_sk_ed25519.pu
 /// OpenSSH-formatted public key with a custom algorithm name
 #[cfg(feature = "alloc")]
 const OPENSSH_OPAQUE_EXAMPLE: &str = include_str!("examples/id_opaque.pub");
-
-/// Get a path into the `tests/scratch` directory.
-#[cfg(all(feature = "sha2", feature = "std"))]
-#[must_use]
-pub fn scratch_path(filename: &str) -> PathBuf {
-    PathBuf::from(&format!("tests/scratch/{}.pub", filename))
-}
 
 #[cfg(feature = "alloc")]
 #[test]
@@ -472,13 +468,8 @@ fn write_openssh_file() {
     let example_key = OPENSSH_ED25519_EXAMPLE;
     let key = PublicKey::from_openssh(example_key).unwrap();
 
-    let fingerprint = key
-        .fingerprint(Default::default())
-        .to_string()
-        .replace(':', "-")
-        .replace('/', "_");
-
-    let path = scratch_path(&fingerprint);
+    let dir = common::TempDir::new().unwrap();
+    let path = dir.path().join("id_ed25519.pub");
     key.write_openssh_file(&path).unwrap();
     assert_eq!(example_key, fs::read_to_string(&path).unwrap());
 }
