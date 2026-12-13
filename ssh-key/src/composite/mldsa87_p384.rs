@@ -38,8 +38,8 @@ fn encode_signature(
 impl Signer<Signature> for MlDsa87P384Keypair {
     fn try_sign(&self, msg: &[u8]) -> signature::Result<Signature> {
         let message = CompositeMessage::new(LABEL, msg, &[])?;
-        let pq = ml_dsa::SigningKey::<MlDsa87>::from_seed(&self.private().mldsa);
-        let classical = ecdsa::SigningKey::from(&self.private().p384);
+        let pq = ml_dsa::SigningKey::<MlDsa87>::from_seed(self.private().mldsa());
+        let classical = ecdsa::SigningKey::from(self.private().p384());
         let signatures = message.sign(pq.expanded_key(), &classical)?;
         Ok(encode_signature(signatures)?)
     }
@@ -52,8 +52,8 @@ impl RandomizedSigner<Signature> for MlDsa87P384Keypair {
         msg: &[u8],
     ) -> signature::Result<Signature> {
         let message = CompositeMessage::new(LABEL, msg, &[])?;
-        let pq = ml_dsa::SigningKey::<MlDsa87>::from_seed(&self.private().mldsa);
-        let classical = ecdsa::SigningKey::from(&self.private().p384);
+        let pq = ml_dsa::SigningKey::<MlDsa87>::from_seed(self.private().mldsa());
+        let classical = ecdsa::SigningKey::from(self.private().p384());
         let signatures = message.sign_with_rng(pq.expanded_key(), &classical, rng)?;
         Ok(encode_signature(signatures)?)
     }
@@ -72,9 +72,9 @@ impl Verifier<Signature> for MlDsa87P384PublicKey {
         let classical = p384_signature_from_openssh_bytes(classical)?;
         let message = CompositeMessage::new(LABEL, msg, &[])?;
         Ok(message.verify(
-            &ml_dsa::VerifyingKey::<MlDsa87>::decode(&self.mldsa),
+            &ml_dsa::VerifyingKey::<MlDsa87>::decode(self.mldsa()),
             &pq,
-            || Ok(ecdsa::VerifyingKey::from_sec1_point(&self.p384)?),
+            || Ok(ecdsa::VerifyingKey::from_sec1_point(self.p384())?),
             &classical,
         )?)
     }

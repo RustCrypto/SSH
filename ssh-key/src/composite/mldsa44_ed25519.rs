@@ -30,8 +30,8 @@ fn encode_signature(
 impl MlDsa44Ed25519Keypair {
     fn sign_with_ctx(&self, msg: &[u8], ctx: &[u8]) -> Result<Signature> {
         let message = CompositeMessage::new(LABEL, msg, ctx)?;
-        let pq = ml_dsa::SigningKey::<MlDsa44>::from_seed(&self.private.mldsa);
-        let classical = ed25519_dalek::SigningKey::from(self.private.ed25519());
+        let pq = ml_dsa::SigningKey::<MlDsa44>::from_seed(self.private().mldsa());
+        let classical = ed25519_dalek::SigningKey::from(self.private().ed25519());
         encode_signature(message.sign(pq.expanded_key(), &classical)?)
     }
 }
@@ -49,8 +49,8 @@ impl RandomizedSigner<Signature> for MlDsa44Ed25519Keypair {
         msg: &[u8],
     ) -> signature::Result<Signature> {
         let message = CompositeMessage::new(LABEL, msg, &[])?;
-        let pq = ml_dsa::SigningKey::<MlDsa44>::from_seed(&self.private.mldsa);
-        let classical = ed25519_dalek::SigningKey::from(self.private.ed25519());
+        let pq = ml_dsa::SigningKey::<MlDsa44>::from_seed(self.private().mldsa());
+        let classical = ed25519_dalek::SigningKey::from(self.private().ed25519());
         let signatures = message.sign_with_rng(pq.expanded_key(), &classical, rng)?;
         Ok(encode_signature(signatures)?)
     }
@@ -68,7 +68,7 @@ impl MlDsa44Ed25519PublicKey {
             ml_dsa::Signature::<MlDsa44>::try_from(pq_sig).map_err(|_| Error::Signature)?;
         let ed25519_sig =
             ed25519_dalek::Signature::from_slice(ed25519_sig).map_err(|_| Error::Signature)?;
-        let pq = ml_dsa::VerifyingKey::<MlDsa44>::decode(&self.mldsa);
+        let pq = ml_dsa::VerifyingKey::<MlDsa44>::decode(self.mldsa());
         message.verify(
             &pq,
             &pq_sig,
@@ -107,7 +107,6 @@ mod tests {
 
     fn kat_keypair() -> MlDsa44Ed25519Keypair {
         MlDsa44Ed25519Keypair::from_seed(KAT_SK.try_into().expect("KAT private key is 64 bytes"))
-            .expect("KAT private key should expand")
     }
 
     /// The published vectors pin the encoded key and signature lengths.
@@ -125,7 +124,7 @@ mod tests {
     fn kat_key_expansion() {
         use encoding::Encode;
 
-        assert_eq!(kat_keypair().public, kat_public_key());
+        assert_eq!(*kat_keypair().public(), kat_public_key());
         let mut encoded = [0; 4 + KAT_PK.len()];
         kat_public_key()
             .encode(&mut encoded.as_mut_slice())
@@ -192,7 +191,7 @@ mod tests {
                 .expect("signing should succeed");
 
             keypair
-                .public
+                .public()
                 .verify_with_ctx(KAT_M, ctx, signature.as_bytes())
                 .expect("own signature should verify");
         }
@@ -212,8 +211,8 @@ mod tests {
             .unwrap();
 
         assert_ne!(first, second);
-        keypair.public.verify(KAT_M, &first).unwrap();
-        keypair.public.verify(KAT_M, &second).unwrap();
+        keypair.public().verify(KAT_M, &first).unwrap();
+        keypair.public().verify(KAT_M, &second).unwrap();
     }
 
     #[test]
@@ -269,10 +268,10 @@ mod tests {
     #[test]
     fn private_key_bytes_round_trip() {
         let keypair = kat_keypair();
-        assert_eq!(keypair.private.to_bytes(), KAT_SK);
+        assert_eq!(keypair.private().to_bytes(), KAT_SK);
         assert_eq!(
-            MlDsa44Ed25519PrivateKey::from_bytes(&keypair.private.to_bytes()).unwrap(),
-            keypair.private
+            MlDsa44Ed25519PrivateKey::from_bytes(&keypair.private().to_bytes()),
+            *keypair.private()
         );
     }
 }

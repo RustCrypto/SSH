@@ -41,8 +41,8 @@ fn decode_openssh_private_key() {
     assert_eq!(key.algorithm(), Algorithm::MlDsa44Ed25519);
 
     let keypair = key.key_data().mldsa44_ed25519().unwrap();
-    assert_eq!(keypair.public.encoded_len().unwrap(), 4 + 1344);
-    assert_eq!(keypair.private.to_bytes().len(), 64);
+    assert_eq!(keypair.public().encoded_len().unwrap(), 4 + 1344);
+    assert_eq!(keypair.private().to_bytes().len(), 64);
 }
 
 #[test]

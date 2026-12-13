@@ -19,8 +19,8 @@ const POINT_SIZE: usize = 97;
 /// ML-DSA-87 and ECDSA P-384 composite public key.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct MlDsa87P384PublicKey {
-    pub(super) mldsa: PublicKeyBytes<MlDsa87>,
-    pub(super) p384: p384::Sec1Point,
+    mldsa: PublicKeyBytes<MlDsa87>,
+    p384: p384::Sec1Point,
 }
 
 impl MlDsa87P384PublicKey {
@@ -31,6 +31,18 @@ impl MlDsa87P384PublicKey {
     #[must_use]
     pub fn algorithm(&self) -> Algorithm {
         Algorithm::MlDsa87P384
+    }
+
+    /// Fetch the ML-DSA-87 component of this public key.
+    #[must_use]
+    pub fn mldsa(&self) -> &PublicKeyBytes<MlDsa87> {
+        &self.mldsa
+    }
+
+    /// Fetch the P384 component of this public key.
+    #[must_use]
+    pub fn p384(&self) -> &p384::Sec1Point {
+        &self.p384
     }
 }
 
@@ -68,11 +80,14 @@ impl Encode for MlDsa87P384PublicKey {
 /// ML-DSA seed and P-384 private scalar dedicated to this composite key.
 #[derive(Clone)]
 pub struct MlDsa87P384PrivateKey {
-    pub(super) mldsa: Zeroizing<Seed>,
-    pub(super) p384: p384::SecretKey,
+    mldsa: Zeroizing<Seed>,
+    p384: p384::SecretKey,
 }
 
 impl MlDsa87P384PrivateKey {
+    /// Size of an encoded composite private key in bytes.
+    pub const BYTE_SIZE: usize = size_of::<Seed>() + p384::U384::BYTES;
+
     /// Construct a private key from its dedicated components.
     #[must_use]
     pub fn new(mldsa: Seed, p384: p384::SecretKey) -> Self {
@@ -82,11 +97,33 @@ impl MlDsa87P384PrivateKey {
         }
     }
 
-    /// Generate both components independently.
+    /// Create a new private key from byte concatenation of an ML-DSA-87
+    /// key and a 384-bit P384 scalar.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Crypto`] if the P-384 half is not a valid secret key.
+    #[expect(
+        clippy::unwrap_used,
+        clippy::missing_panics_doc,
+        reason = "unwraps are infallible: input length is fixed by the array type"
+    )]
+    pub fn from_bytes(bytes: &[u8; MlDsa87P384PrivateKey::BYTE_SIZE]) -> Result<Self> {
+        let (pq, p384) = bytes.split_at(size_of::<Seed>());
+        Ok(Self::new(
+            pq.try_into().unwrap(),
+            p384::SecretKey::from_bytes(p384.try_into().unwrap()).map_err(|_| Error::Crypto)?,
+        ))
+    }
+
+    /// Generate fresh seeds for both components.
     pub fn random<R: CryptoRng + ?Sized>(rng: &mut R) -> Self {
-        let mut seed = Seed::default();
-        rng.fill_bytes(&mut seed);
-        Self::new(seed, p384::SecretKey::generate_from_rng(rng))
+        let mut seed = Zeroizing::new(Seed::default());
+        rng.fill_bytes(seed.as_mut_slice());
+        Self {
+            mldsa: seed,
+            p384: p384::SecretKey::generate_from_rng(rng),
+        }
     }
 
     /// Derive the composite public key.
@@ -100,6 +137,18 @@ impl MlDsa87P384PrivateKey {
 
     pub(crate) fn checkint_bytes(&self) -> &[u8] {
         self.mldsa.as_slice()
+    }
+
+    /// Fetch the ML-DSA-87 component of this private key.
+    #[must_use]
+    pub fn mldsa(&self) -> &Seed {
+        self.mldsa.as_ref()
+    }
+
+    /// Fetch the P384 component of this private key.
+    #[must_use]
+    pub fn p384(&self) -> &p384::SecretKey {
+        &self.p384
     }
 }
 
@@ -180,6 +229,15 @@ impl MlDsa87P384Keypair {
         MlDsa87P384PrivateKey::random(rng).into()
     }
 
+    /// Generate keypair from seed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Crypto`] if the P-384 half is not a valid secret key.
+    pub fn from_seed(seed: &[u8; MlDsa87P384PrivateKey::BYTE_SIZE]) -> Result<Self> {
+        Ok(MlDsa87P384PrivateKey::from_bytes(seed)?.into())
+    }
+
     /// Get the SSH algorithm for this keypair.
     #[must_use]
     pub fn algorithm(&self) -> Algorithm {
@@ -190,6 +248,12 @@ impl MlDsa87P384Keypair {
     #[must_use]
     pub fn private(&self) -> &MlDsa87P384PrivateKey {
         &self.private
+    }
+
+    /// Borrow the composite public key.
+    #[must_use]
+    pub fn public(&self) -> &MlDsa87P384PublicKey {
+        &self.public
     }
 }
 

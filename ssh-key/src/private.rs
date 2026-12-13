@@ -635,7 +635,7 @@ impl PrivateKey {
                 KeypairData::from(RsaKeypair::random(rng, DEFAULT_RSA_KEY_SIZE)?)
             }
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
-            Algorithm::MlDsa44Ed25519 => KeypairData::from(MlDsa44Ed25519Keypair::random(rng)?),
+            Algorithm::MlDsa44Ed25519 => KeypairData::from(MlDsa44Ed25519Keypair::random(rng)),
             #[cfg(all(feature = "mldsa", feature = "p384"))]
             Algorithm::MlDsa87P384 => KeypairData::from(MlDsa87P384Keypair::random(rng)),
             _ => return Err(Error::AlgorithmUnknown),

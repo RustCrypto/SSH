@@ -295,7 +295,7 @@ impl KeypairData {
             #[cfg(feature = "alloc")]
             Self::Rsa(rsa) => rsa.private().d().as_bytes(),
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
-            Self::MlDsa44Ed25519(mldsa) => mldsa.private.checkint_bytes(),
+            Self::MlDsa44Ed25519(mldsa) => mldsa.private().checkint_bytes(),
             #[cfg(all(feature = "mldsa", feature = "p384"))]
             Self::MlDsa87P384(mldsa) => mldsa.private().checkint_bytes(),
             #[cfg(all(feature = "alloc", feature = "ecdsa"))]
