@@ -169,7 +169,7 @@ use std::{fs::File, path::Path};
 use std::io::{self, Read, Write};
 
 #[cfg(all(unix, feature = "std"))]
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
 /// Error message for infallible conversions (used by `expect`)
 const CONVERSION_ERROR_MSG: &str = "SSH private key conversion error";
@@ -443,8 +443,8 @@ impl PrivateKey {
     /// Write private key as an OpenSSH-formatted PEM file.
     ///
     /// On Unix, a newly created file is opened with mode `0o600`, subject to
-    /// the process's umask. If the file already exists, it is truncated without
-    /// changing its permissions.
+    /// the process's umask. On overwrite, permissions are restricted to at most
+    /// `0o600` before the file is truncated and written.
     ///
     /// # Errors
     /// - Returns [`Error::Io`] on I/O errors.
@@ -460,7 +460,24 @@ impl PrivateKey {
         #[cfg(unix)]
         options.mode(UNIX_FILE_PERMISSIONS);
 
-        let mut file = options.write(true).create(true).truncate(true).open(path)?;
+        let mut file = options
+            .write(true)
+            .create(true)
+            .truncate(!cfg!(unix))
+            .open(path)?;
+
+        #[cfg(unix)]
+        {
+            // Restrict the opened file before truncating or writing it.
+            let mut permissions = file.metadata()?.permissions();
+            let mode = permissions.mode() & 0o7777;
+            let restricted = mode & UNIX_FILE_PERMISSIONS;
+            if mode != restricted {
+                permissions.set_mode(restricted);
+                file.set_permissions(permissions)?;
+            }
+            file.set_len(0)?;
+        }
 
         self.write_openssh(&mut file, line_ending)
     }
