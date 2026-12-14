@@ -107,6 +107,7 @@ mod tests {
 
     fn kat_keypair() -> MlDsa44Ed25519Keypair {
         MlDsa44Ed25519Keypair::from_seed(KAT_SK.try_into().expect("KAT private key is 64 bytes"))
+            .expect("KAT private key should expand")
     }
 
     /// The published vectors pin the encoded key and signature lengths.
@@ -270,7 +271,7 @@ mod tests {
         let keypair = kat_keypair();
         assert_eq!(keypair.private().to_bytes(), KAT_SK);
         assert_eq!(
-            MlDsa44Ed25519PrivateKey::from_bytes(&keypair.private().to_bytes()),
+            MlDsa44Ed25519PrivateKey::from_bytes(&keypair.private().to_bytes()).unwrap(),
             *keypair.private()
         );
     }

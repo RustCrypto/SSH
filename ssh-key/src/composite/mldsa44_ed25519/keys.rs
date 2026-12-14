@@ -133,25 +133,33 @@ impl MlDsa44Ed25519PrivateKey {
     pub const BYTE_SIZE: usize = size_of::<Seed>() + Ed25519PrivateKey::BYTE_SIZE;
 
     /// Generate fresh seeds for both components.
-    pub fn random<R: CryptoRng + ?Sized>(rng: &mut R) -> Self {
+    ///
+    /// # Errors
+    /// Function is infallible
+    pub fn random<R: CryptoRng + ?Sized>(rng: &mut R) -> Result<Self> {
         let mut seed = Zeroizing::new(Seed::default());
         rng.fill_bytes(seed.as_mut_slice());
-        Self {
+        Ok(Self {
             mldsa: seed,
             ed25519: Ed25519PrivateKey::random(rng),
-        }
+        })
     }
 
     /// Create a new private key from byte concatenation.
+    ///
+    /// # Errors
+    /// This function is infallible
     #[expect(
         clippy::unwrap_used,
         clippy::missing_panics_doc,
         reason = "unwraps are infallible: input length is fixed by the array type"
     )]
-    #[must_use]
-    pub fn from_bytes(bytes: &[u8; MlDsa44Ed25519PrivateKey::BYTE_SIZE]) -> Self {
+    pub fn from_bytes(bytes: &[u8; MlDsa44Ed25519PrivateKey::BYTE_SIZE]) -> Result<Self> {
         let (pq, ed25519) = bytes.split_at(size_of::<Seed>());
-        Self::new(pq.try_into().unwrap(), ed25519.try_into().unwrap())
+        Ok(Self::new(
+            pq.try_into().unwrap(),
+            ed25519.try_into().unwrap(),
+        ))
     }
 
     /// Construct a private key from its dedicated components.
@@ -186,12 +194,15 @@ impl MlDsa44Ed25519PrivateKey {
     }
 
     /// Derive the composite public key from both seeds.
-    #[must_use]
-    pub fn public_key(&self) -> MlDsa44Ed25519PublicKey {
-        MlDsa44Ed25519PublicKey {
+    ///
+    /// # Errors
+    /// Key derivation for these fixed-size seeds is infallible.
+    #[must_use = "Result is always `Ok`"]
+    pub fn public_key(&self) -> Result<MlDsa44Ed25519PublicKey> {
+        Ok(MlDsa44Ed25519PublicKey {
             mldsa: derive_public_key::<MlDsa44>(&self.mldsa),
             ed25519: Ed25519PublicKey::from(&self.ed25519),
-        }
+        })
     }
 
     /// Private key material used for the deterministic checkint hash.
@@ -204,7 +215,7 @@ impl TryFrom<&[u8]> for MlDsa44Ed25519PrivateKey {
     type Error = Error;
 
     fn try_from(bytes: &[u8]) -> Result<Self> {
-        Ok(Self::from_bytes(bytes.try_into()?))
+        Self::from_bytes(bytes.try_into()?)
     }
 }
 
@@ -235,21 +246,26 @@ impl fmt::Debug for MlDsa44Ed25519PrivateKey {
 #[derive(Clone)]
 pub struct MlDsa44Ed25519Keypair {
     /// Public key.
-    public: MlDsa44Ed25519PublicKey,
+    pub public: MlDsa44Ed25519PublicKey,
     /// Private key.
-    private: MlDsa44Ed25519PrivateKey,
+    pub private: MlDsa44Ed25519PrivateKey,
 }
 
 impl MlDsa44Ed25519Keypair {
     /// Generate a random composite keypair.
-    pub fn random<R: CryptoRng + ?Sized>(rng: &mut R) -> Self {
-        MlDsa44Ed25519PrivateKey::random(rng).into()
+    ///
+    /// # Errors
+    /// This function is infallible.
+    pub fn random<R: CryptoRng + ?Sized>(rng: &mut R) -> Result<Self> {
+        Ok(MlDsa44Ed25519PrivateKey::random(rng)?.into())
     }
 
     /// Generate keypair from seed.
-    #[must_use]
-    pub fn from_seed(seed: &[u8; MlDsa44Ed25519PrivateKey::BYTE_SIZE]) -> Self {
-        MlDsa44Ed25519PrivateKey::from_bytes(seed).into()
+    ///
+    /// # Errors
+    /// This function is infallible.
+    pub fn from_seed(seed: &[u8; MlDsa44Ed25519PrivateKey::BYTE_SIZE]) -> Result<Self> {
+        Ok(MlDsa44Ed25519PrivateKey::from_bytes(seed)?.into())
     }
 
     /// Get the SSH algorithm for this keypair.
@@ -273,8 +289,12 @@ impl MlDsa44Ed25519Keypair {
 
 impl From<MlDsa44Ed25519PrivateKey> for MlDsa44Ed25519Keypair {
     fn from(private: MlDsa44Ed25519PrivateKey) -> Self {
+        #[expect(
+            clippy::unwrap_used,
+            reason = "unwraps are infallible: Public key derivation is infallible."
+        )]
         Self {
-            public: private.public_key(),
+            public: private.public_key().unwrap(),
             private,
         }
     }
@@ -312,7 +332,7 @@ impl Decode for MlDsa44Ed25519Keypair {
         let mut seed = Zeroizing::new([0u8; MlDsa44Ed25519PrivateKey::BYTE_SIZE]);
         let private =
             MlDsa44Ed25519PrivateKey::try_from(reader.read_string_bytes(seed.as_mut_slice())?)?;
-        if private.public_key() != public {
+        if private.public_key()? != public {
             return Err(Error::PublicKey);
         }
         Ok(Self { public, private })
