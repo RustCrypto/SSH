@@ -1,10 +1,11 @@
-//! Support for deriving the `Encode` trait on structs.
+//! Support for deriving the `Encode` trait on structs and enums.
 
 use proc_macro2::{Span, TokenStream};
 use quote::{ToTokens, quote};
 use syn::{DataEnum, DataStruct, DeriveInput, spanned::Spanned};
 
 use crate::attributes::{ContainerAttributes, FieldAttributes, validate_variant_attributes};
+use crate::tag::StringTags;
 
 pub(crate) fn try_derive_encode(input: DeriveInput) -> syn::Result<TokenStream> {
     match input.data {
@@ -109,62 +110,157 @@ fn derive_for_variants<'a>(
     variants: impl Iterator<Item = &'a syn::Variant>,
     enum_name: &'a syn::Ident,
 ) -> syn::Result<(Vec<TokenStream>, Vec<TokenStream>)> {
-    let encoding = &container_attributes.encoding;
-    let writer = writer_ident();
-    let mut length_arms = Vec::new();
-    let mut encode_arms = Vec::new();
-    for variant in variants {
-        validate_variant_attributes(variant)?;
-        let variant_name = &variant.ident;
-        let names = fields_variables(&variant.fields, false);
-        let match_variant = match &variant.fields {
-            syn::Fields::Unit => quote! {},
-            syn::Fields::Named(_) => quote! { {#(#names),*} },
-            syn::Fields::Unnamed(_) => quote! { (#(#names),*)  },
-        };
+    if let Some(tags) = &container_attributes.string_tags {
+        let mut arms = Vec::new();
+        for (variant, tag) in &tags.known {
+            arms.push(variant_arms(
+                container_attributes,
+                enum_name,
+                variant,
+                quote!(str),
+                quote!(#tag),
+            )?);
+        }
 
-        let discriminant_type =
-            container_attributes
+        if let Some(other) = tags.other {
+            arms.push(other_arms(container_attributes, tags, other)?);
+        }
+        return Ok(arms.into_iter().unzip());
+    }
+
+    variants
+        .map(|variant| {
+            validate_variant_attributes(variant)?;
+            let ty = container_attributes
                 .discriminant_type
-                .clone()
+                .as_ref()
                 .ok_or_else(|| {
                     syn::Error::new(
                         variant.span(),
-                        "enum must have a repr attribute to derive `Encode`",
+                        "expected `#[repr(...)]` or `#[ssh(tag = \"string\")]` on enum",
                     )
                 })?;
-        let discriminant = variant
-            .discriminant
-            .as_ref()
-            .map(|(_, variant)| variant)
-            .ok_or_else(|| {
+            let (_, value) = variant.discriminant.as_ref().ok_or_else(|| {
                 syn::Error::new(
                     variant.span(),
                     "enum variants must have an explicit discriminant to derive `Encode`",
                 )
             })?;
-        let (field_lengths, field_encoders) = derive_for_fields(&variant.fields, names, encoding)?;
-        let (length_prefix_len, length_prefix_encoder) =
-            maybe_length_prefix(container_attributes.length_prefixed, encoding);
-        length_arms.push(quote! {
-            #enum_name::#variant_name #match_variant => {
-                [
-                    #length_prefix_len
-                    <#discriminant_type as #encoding::Encode>::encoded_len(&const { #discriminant })?,
-                    #(#field_lengths),*
-                ].checked_sum()
-            }
-        });
-        encode_arms.push(quote! {
-            #enum_name::#variant_name #match_variant => {
-                #length_prefix_encoder
-                <#discriminant_type as #encoding::Encode>::encode(&const { #discriminant }, #writer)?;
-                #(#field_encoders)*
-            }
-        });
-    }
+            variant_arms(
+                container_attributes,
+                enum_name,
+                variant,
+                quote!(#ty),
+                quote!(&const { #value }),
+            )
+        })
+        .collect()
+}
 
-    Ok((length_arms, encode_arms))
+/// An opaque variant already stores two SSH strings. Never emit a known tag
+/// with an unchecked body, even if the caller constructed the variant directly.
+fn other_arms(
+    attrs: &ContainerAttributes,
+    tags: &StringTags<'_>,
+    other: &syn::Variant,
+) -> syn::Result<(TokenStream, TokenStream)> {
+    if matches!(other.fields, syn::Fields::Unit) {
+        abort!(
+            other,
+            "cannot encode a discarded tag and body, use `(String, Vec<u8>)`"
+        );
+    }
+    let name = &other.ident;
+    let encoding = &attrs.encoding;
+    let writer = writer_ident();
+    let (prefix_len, prefix) = maybe_length_prefix(attrs.length_prefixed, encoding);
+    let known = tags.known.iter().map(|(_, tag)| tag);
+    let check_private = tags.check_private(encoding);
+    let check = quote! {
+        let tag: &str = tag;
+        let body: &[u8] = body;
+        #check_private
+        if ::core::matches!(tag, #(#known)|*) {
+            return Err(#encoding::Error::Label(#encoding::LabelError::new(tag)));
+        }
+    };
+    let length_arm = quote! {
+        Self::#name(tag, body) => {
+            #check
+            [
+                #prefix_len
+                #encoding::Encode::encoded_len(tag)?,
+                #encoding::Encode::encoded_len(body)?,
+            ].checked_sum()
+        }
+    };
+    let encode_arm = quote! {
+        Self::#name(tag, body) => {
+            #check
+            #prefix
+            #encoding::Encode::encode(tag, #writer)?;
+            #encoding::Encode::encode(body, #writer)?;
+        }
+    };
+    Ok((length_arm, encode_arm))
+}
+
+fn variant_arms(
+    container_attributes: &ContainerAttributes,
+    enum_name: &syn::Ident,
+    variant: &syn::Variant,
+    discriminant_type: TokenStream,
+    discriminant: TokenStream,
+) -> syn::Result<(TokenStream, TokenStream)> {
+    let encoding = &container_attributes.encoding;
+    let writer = writer_ident();
+    let variant_name = &variant.ident;
+    let names = fields_variables(&variant.fields, false);
+    let match_variant = match &variant.fields {
+        syn::Fields::Unit => quote! {},
+        syn::Fields::Named(_) => quote! { {#(#names),*} },
+        syn::Fields::Unnamed(_) => quote! { (#(#names),*)  },
+    };
+
+    let (field_lengths, field_encoders) = derive_for_fields(&variant.fields, names, encoding)?;
+    let (length_prefix_len, length_prefix_encoder) =
+        maybe_length_prefix(container_attributes.length_prefixed, encoding);
+    let (body_prefix_len, body_prefix) = if container_attributes
+        .string_tags
+        .as_ref()
+        .is_some_and(|tags| tags.body_prefixed)
+    {
+        (
+            quote! { #encoding::Encode::encoded_len(&0usize)?, },
+            quote! {
+                #encoding::Encode::encode(
+                    &#encoding::CheckedSum::checked_sum([#(#field_lengths),*])?, #writer
+                )?;
+            },
+        )
+    } else {
+        (quote! {}, quote! {})
+    };
+    let length_arm = quote! {
+        #enum_name::#variant_name #match_variant => {
+            [
+                #length_prefix_len
+                <#discriminant_type as #encoding::Encode>::encoded_len(#discriminant)?,
+                #body_prefix_len
+                #(#field_lengths),*
+            ].checked_sum()
+        }
+    };
+    let encode_arm = quote! {
+        #enum_name::#variant_name #match_variant => {
+            #length_prefix_encoder
+            <#discriminant_type as #encoding::Encode>::encode(#discriminant, #writer)?;
+            #body_prefix
+            #(#field_encoders)*
+        }
+    };
+
+    Ok((length_arm, encode_arm))
 }
 
 /// Generate length prefixing code or empty token streams if not needed.
@@ -338,6 +434,7 @@ mod tests {
         let enum_name = syn::Ident::new("Foo", variant.span());
         let container_attributes = ContainerAttributes {
             discriminant_type: None,
+            string_tags: None,
             encoding: syn::parse_quote!(::ssh_encoding),
             length_prefixed: false,
             error_type: None,
@@ -346,7 +443,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             err.to_string(),
-            "enum must have a repr attribute to derive `Encode`"
+            "expected `#[repr(...)]` or `#[ssh(tag = \"string\")]` on enum"
         );
     }
 
@@ -356,6 +453,7 @@ mod tests {
         let enum_name = syn::Ident::new("Foo", variant.span());
         let container_attributes = ContainerAttributes {
             discriminant_type: Some(quote! { u8 }),
+            string_tags: None,
             encoding: syn::parse_quote!(::ssh_encoding),
             length_prefixed: false,
             error_type: None,
@@ -377,6 +475,7 @@ mod tests {
         let enum_name = syn::Ident::new("Enum", Span::call_site());
         let container_attributes = ContainerAttributes {
             discriminant_type: Some(quote! { u8 }),
+            string_tags: None,
             encoding: syn::parse_quote!(::ssh_encoding),
             length_prefixed: false,
             error_type: None,

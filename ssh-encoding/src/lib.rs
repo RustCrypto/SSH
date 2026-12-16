@@ -178,6 +178,135 @@
 //! assert_eq!(message, decoded);
 //! # Ok::<(), ssh_encoding::Error>(())
 //! ```
+//!
+//! ### String-tagged enums
+//!
+//! Use `#[ssh(tag = "string")]` to encode a case-sensitive [RFC4251 § 5] `string`
+//! followed by the variant's fields in declaration order. A unit variant has no
+//! fields. Omit `#[repr(...)]` and numeric discriminants.
+//!
+//! In an [SSH channel request], the message number and recipient channel
+//! precede a request name that determines which fields follow. The two enums
+//! below model the numeric message type and the string request type.
+//!
+#![cfg_attr(feature = "derive", doc = "```")]
+#![cfg_attr(not(feature = "derive"), doc = "```ignore")]
+//! use ssh_encoding::{Decode, Decoder, Encode};
+//!
+//! #[derive(Debug, PartialEq, Encode, Decode)]
+//! #[repr(u8)]
+//! enum Message {
+//!     ChannelRequest { recipient: u32, request: Request } = 98,
+//! }
+//!
+//! #[derive(Debug, PartialEq, Encode, Decode)]
+//! #[ssh(tag = "string")]
+//! enum Request {
+//!     #[ssh(tag = "shell")]
+//!     Shell { want_reply: bool },
+//!     #[ssh(tag = "exit-status")]
+//!     ExitStatus { want_reply: bool, status: u32 },
+//! }
+//!
+//! let bytes = b"\x62\0\0\0\x07\0\0\0\x0bexit-status\0\0\0\0\x2a";
+//! let mut reader = Decoder::from_bytes(bytes)?;
+//! let message = Message::decode(&mut reader)?;
+//! assert_eq!(reader.finish(message)?, Message::ChannelRequest {
+//!     recipient: 7,
+//!     request: Request::ExitStatus { want_reply: false, status: 42 },
+//! });
+//! # Ok::<(), ssh_encoding::Error>(())
+//! ```
+//!
+//! Tags must be unique, even when two literals use different escapes.
+//!
+#![cfg_attr(feature = "derive", doc = "```compile_fail")]
+#![cfg_attr(not(feature = "derive"), doc = "```ignore")]
+//! #[derive(ssh_encoding::Encode)]
+//! #[ssh(tag = "string")]
+//! enum Duplicate {
+//!     #[ssh(tag = "shell")]
+//!     Shell(bool),
+//!     #[ssh(tag = "\x73hell")]
+//!     AnotherShell(bool),
+//! }
+//! ```
+//!
+//! Use `private_use` for enums whose tags are all [RFC4251 § 6] private-use
+//! names, such as OpenSSH's `no-more-sessions@openssh.com`. The derive checks
+//! for a nonempty name, one `@`, and a dotted DNS host name. The complete tag
+//! is limited to 64 printable ASCII bytes excluding spaces and commas.
+//! Standard request names such as `shell` do not qualify.
+//!
+#![cfg_attr(feature = "derive", doc = "```compile_fail")]
+#![cfg_attr(not(feature = "derive"), doc = "```ignore")]
+//! #[derive(ssh_encoding::Decode)]
+//! #[ssh(tag = "string", private_use)]
+//! enum Invalid {
+//!     #[ssh(tag = "shell")]
+//!     Shell(bool),
+//! }
+//! ```
+//!
+//! By default, decoding rejects unknown tags. Add `body = "length_prefixed"`
+//! to the enum's `#[ssh(...)]` to encode the fields as a second SSH `string`.
+//! Its length excludes the tag and is zero for unit variants. The decoder
+//! requires known variants to consume their entire body. The separate
+//! `#[ssh(length_prefixed)]` option frames the whole enum, including its tag.
+//!
+//! With a length-prefixed body, one variant can opt into handling unknown tags.
+//!
+//! - `#[ssh(other)] Other` skips the tag and body without allocation. This form
+//!   supports only `Decode`, since it discards the bytes needed for encoding.
+//! - `#[ssh(other)] Other(String, Vec<u8>)` preserves the UTF-8 tag and opaque
+//!   body with the `alloc` feature. Encoding rejects tags of known variants.
+//!
+//! Both forms enforce `private_use` when enabled.
+//!
+//! [OpenSSH certificates] illustrate both policies. Each entry has a name and
+//! a length-prefixed value. Reject unsupported critical options and ignore
+//! unsupported extensions. The enclosing list has its own length prefix.
+//!
+#![cfg_attr(all(feature = "alloc", feature = "derive"), doc = "```")]
+#![cfg_attr(not(all(feature = "alloc", feature = "derive")), doc = "```ignore")]
+//! use ssh_encoding::{Decode, Decoder, Encode};
+//!
+//! #[derive(Debug, Decode, Encode)]
+//! #[ssh(tag = "string", body = "length_prefixed")]
+//! enum CriticalOption {
+//!     #[ssh(tag = "force-command")]
+//!     ForceCommand(String),
+//!     #[ssh(tag = "verify-required")]
+//!     VerifyRequired,
+//! }
+//!
+//! #[derive(Debug, PartialEq, Decode)]
+//! #[ssh(tag = "string", body = "length_prefixed")]
+//! enum Extension {
+//!     #[ssh(tag = "permit-pty")]
+//!     PermitPty,
+//!     #[ssh(other)]
+//!     Other,
+//! }
+//!
+//! let option = CriticalOption::ForceCommand("sftp".into());
+//! assert_eq!(option.encode_vec()?, b"\0\0\0\x0dforce-command\0\0\0\x08\0\0\0\x04sftp");
+//!
+//! let mut reader = Decoder::from_bytes(b"\0\0\0\x0apermit-pty\0\0\0\0")?;
+//! assert_eq!(Extension::decode(&mut reader)?, Extension::PermitPty);
+//!
+//! // The same unrecognized entry has different consequences in the two lists.
+//! let unknown = b"\0\0\0\x13unknown@example.org\0\0\0\0";
+//! assert!(CriticalOption::decode(&mut Decoder::from_bytes(unknown)?).is_err());
+//! let mut reader = Decoder::from_bytes(unknown)?;
+//! assert_eq!(Extension::decode(&mut reader)?, Extension::Other);
+//! reader.ensure_finished()?;
+//! # Ok::<(), ssh_encoding::Error>(())
+//! ```
+//!
+//! [RFC4251 § 6]: https://www.rfc-editor.org/rfc/rfc4251.html#section-6
+//! [SSH channel request]: https://www.rfc-editor.org/rfc/rfc4254.html#section-5.4
+//! [OpenSSH certificates]: https://datatracker.ietf.org/doc/html/draft-miller-ssh-cert#section-2.2
 
 #[cfg(feature = "alloc")]
 extern crate alloc;

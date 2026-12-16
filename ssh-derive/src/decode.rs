@@ -5,6 +5,7 @@ use quote::quote;
 use syn::{DataEnum, DeriveInput, Ident, Path, spanned::Spanned};
 
 use crate::attributes::{ContainerAttributes, FieldAttributes, validate_variant_attributes};
+use crate::tag::StringTags;
 
 pub(crate) fn try_derive_decode(input: DeriveInput) -> syn::Result<TokenStream> {
     let attrs = ContainerAttributes::try_from(&input)?;
@@ -39,10 +40,13 @@ fn derive_for_enum(
     attrs: &ContainerAttributes,
 ) -> syn::Result<TokenStream> {
     let encoding = &attrs.encoding;
+    if let Some(tags) = &attrs.string_tags {
+        return derive_string_enum(tags, encoding);
+    }
     let discriminant_type = attrs.discriminant_type.as_ref().ok_or_else(|| {
         syn::Error::new(
             enum_name.span(),
-            "enums must have a repr attribute to derive `Decode`",
+            "expected `#[repr(...)]` or `#[ssh(tag = \"string\")]` on enum",
         )
     })?;
     let variant_branches = variants
@@ -78,6 +82,97 @@ fn derive_for_enum(
             ));
         }
     })
+}
+
+fn derive_string_enum(tags: &StringTags<'_>, encoding: &Path) -> syn::Result<TokenStream> {
+    let mut arms = Vec::new();
+    let mut max_len = 64;
+    for (variant, tag) in &tags.known {
+        max_len = max_len.max(tag.value().len());
+        let name = &variant.ident;
+        let mut body = derive_for_fields(&variant.fields, quote! { Self::#name }, encoding)?;
+        if tags.body_prefixed {
+            body = quote! { reader.read_prefixed(|reader| Ok::<_, Self::Error>(#body))? };
+        }
+        arms.push(quote! { #tag => #body, });
+    }
+
+    let read_tag = read_string_tag(tags, encoding, max_len);
+    let fallback = if let Some(other) = tags.other {
+        let name = &other.ident;
+        let check = tags.check_private(encoding);
+        let body = if matches!(other.fields, syn::Fields::Unit) {
+            quote! {
+                reader.drain_prefixed()?;
+                Self::#name
+            }
+        } else {
+            quote! {
+                Self::#name(label, <alloc::vec::Vec<u8> as #encoding::Decode>::decode(reader)?)
+            }
+        };
+        quote! { #check #body }
+    } else {
+        quote! {
+            return Err(::core::convert::From::from(
+                #encoding::Error::Label(#encoding::LabelError::new(tag))
+            ));
+        }
+    };
+
+    Ok(quote! {
+        #read_tag
+        match tag {
+            #(#arms)*
+            _ => { #fallback }
+        }
+    })
+}
+
+fn read_string_tag(tags: &StringTags<'_>, encoding: &Path, max_len: usize) -> TokenStream {
+    if let Some(other) = tags.other {
+        if !matches!(other.fields, syn::Fields::Unit) {
+            // Bound private names before letting String allocate for the tag.
+            let limit = tags.private_use.then(|| {
+                quote! {
+                    if <usize as #encoding::Decode>::decode(&mut reader.clone())? > 64 {
+                        return Err(::core::convert::From::from(#encoding::Error::Length));
+                    }
+                }
+            });
+            return quote! {
+                extern crate alloc;
+                #limit
+                let label = <alloc::string::String as #encoding::Decode>::decode(reader)?;
+                let tag = label.as_str();
+            };
+        }
+
+        if !tags.private_use {
+            // A binary tag too long for any variant can be skipped in place.
+            let name = &other.ident;
+            return quote! {
+                let mut buf = [0u8; #max_len];
+                let tag = reader.read_prefixed(|reader| {
+                    let len = reader.remaining_len();
+                    let Some(bytes) = buf.get_mut(..len) else {
+                        reader.drain(len)?;
+                        return Ok::<_, #encoding::Error>(None);
+                    };
+                    Ok(::core::str::from_utf8(reader.read(bytes)?).ok())
+                })?;
+                let Some(tag) = tag else {
+                    reader.drain_prefixed()?;
+                    return Ok(Self::#name);
+                };
+            };
+        }
+    }
+
+    quote! {
+        let mut buf = [0u8; #max_len];
+        let tag = reader.read_string(&mut buf)?;
+    }
 }
 
 /// Generate decoding code for the given fields.
