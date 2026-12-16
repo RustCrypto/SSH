@@ -57,7 +57,7 @@ impl MlDsa44Ed25519PublicKey {
 
     /// Borrow the ML-DSA-44 component.
     #[must_use]
-    pub fn mldsa(&self) -> &PublicKeyBytes<MlDsa44> {
+    pub fn mldsa(&self) -> &EncodedVerifyingKey<MlDsa44> {
         &self.mldsa
     }
 

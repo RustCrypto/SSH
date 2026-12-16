@@ -35,7 +35,7 @@ impl MlDsa87P384PublicKey {
 
     /// Fetch the ML-DSA-87 component of this public key.
     #[must_use]
-    pub fn mldsa(&self) -> &PublicKeyBytes<MlDsa87> {
+    pub fn mldsa(&self) -> &EncodedVerifyingKey<MlDsa87> {
         &self.mldsa
     }
 
