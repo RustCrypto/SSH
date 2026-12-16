@@ -3,7 +3,7 @@
 //! These are used for deriving an encryption key from a password.
 
 use crate::{Error, KdfAlg, Result};
-use encoding::{CheckedSum, Decode, Decoder, Encode, Reader, Writer};
+use encoding::{Decode, Decoder, Encode, Reader, Writer};
 
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
@@ -147,8 +147,35 @@ impl Kdf {
     pub fn is_bcrypt(&self) -> bool {
         matches!(self, Self::Bcrypt { .. })
     }
+
+    /// Validate the options before encoding the KDF name, borrowing the salt.
+    fn as_wire(&self) -> encoding::Result<impl Encode> {
+        #[derive(Encode)]
+        #[ssh(crate = encoding, tag = "string", body = "length_prefixed")]
+        enum KdfRef<#[cfg(feature = "alloc")] 'a> {
+            #[ssh(tag = "none")]
+            None,
+            #[cfg(feature = "alloc")]
+            #[ssh(tag = "bcrypt")]
+            Bcrypt { salt: &'a [u8], rounds: u32 },
+        }
+
+        match self {
+            Self::None => Ok(KdfRef::None),
+            #[cfg(feature = "alloc")]
+            Self::Bcrypt { salt, rounds } => {
+                validate_bcrypt_rounds(*rounds).map_err(|_| encoding::Error::Overflow)?;
+                Ok(KdfRef::Bcrypt {
+                    salt,
+                    rounds: *rounds,
+                })
+            }
+        }
+    }
 }
 
+// Reject nonempty `none` options and unsupported `bcrypt` before entering the
+// options body. Both cases must return `AlgorithmUnknown`.
 impl Decode for Kdf {
     type Error = Error;
 
@@ -179,34 +206,13 @@ impl Decode for Kdf {
 
 impl Encode for Kdf {
     fn encoded_len(&self) -> encoding::Result<usize> {
-        let kdfopts_prefixed_len = match self {
-            Self::None => 4,
-            #[cfg(feature = "alloc")]
-            Self::Bcrypt { salt, rounds } => {
-                validate_bcrypt_rounds(*rounds).map_err(|_| encoding::Error::Overflow)?;
-                [12, salt.len()].checked_sum()?
-            }
-        };
-
-        [self.algorithm().encoded_len()?, kdfopts_prefixed_len].checked_sum()
+        self.as_wire()?.encoded_len()
     }
 
     fn encode(&self, writer: &mut impl Writer) -> encoding::Result<()> {
-        // Validate before writing any part of the KDF.
-        self.encoded_len()?;
-        self.algorithm().encode(writer)?;
-
-        match self {
-            Self::None => 0usize.encode(writer)?,
-            #[cfg(feature = "alloc")]
-            Self::Bcrypt { salt, rounds } => {
-                [8, salt.len()].checked_sum()?.encode(writer)?;
-                salt.encode(writer)?;
-                rounds.encode(writer)?;
-            }
-        }
-
-        Ok(())
+        let wire = self.as_wire()?;
+        wire.encoded_len()?;
+        wire.encode(writer)
     }
 }
 
@@ -219,21 +225,47 @@ fn validate_bcrypt_rounds(rounds: u32) -> Result<()> {
     Ok(())
 }
 
-#[cfg(all(test, feature = "alloc"))]
+#[cfg(test)]
 mod tests {
-    use super::{Kdf, MAX_BCRYPT_ROUNDS};
+    use super::Kdf;
     use crate::Error;
-    use alloc::vec::Vec;
     use encoding::{Decode, Decoder, Encode};
 
+    #[cfg(feature = "alloc")]
+    use {super::MAX_BCRYPT_ROUNDS, alloc::vec::Vec};
+
+    #[test]
+    fn none() {
+        let encoded = b"\0\0\0\x04none\0\0\0\0";
+        let mut output = [0xff; 12];
+        assert_eq!(Kdf::None.encoded_len(), Ok(encoded.len()));
+        Kdf::None.encode(&mut output.as_mut_slice()).unwrap();
+        assert_eq!(&output, encoded);
+
+        let mut decoder = Decoder::from_bytes(encoded).unwrap();
+        assert_eq!(Kdf::decode(&mut decoder), Ok(Kdf::None));
+        decoder.finish(()).unwrap();
+    }
+
+    #[test]
+    fn none_rejects_options() {
+        let mut decoder = Decoder::from_bytes(b"\0\0\0\x04none\0\0\0\x01x").unwrap();
+        assert_eq!(Kdf::decode(&mut decoder), Err(Error::AlgorithmUnknown));
+        assert_eq!(u8::decode(&mut decoder), Ok(b'x'));
+    }
+
+    #[cfg(not(feature = "alloc"))]
+    #[test]
+    fn bcrypt_without_alloc() {
+        let mut decoder = Decoder::from_bytes(b"\0\0\0\x06bcrypt\0\0\0\0").unwrap();
+        assert_eq!(Kdf::decode(&mut decoder), Err(Error::AlgorithmUnknown));
+        assert_eq!(usize::decode(&mut decoder), Ok(0));
+    }
+
+    #[cfg(feature = "alloc")]
     #[test]
     fn bcrypt_rounds_boundaries() {
-        let mut encoded = Kdf::Bcrypt {
-            salt: b"salt".to_vec(),
-            rounds: 1,
-        }
-        .encode_vec()
-        .unwrap();
+        let mut encoded = *b"\0\0\0\x06bcrypt\0\0\0\x0c\0\0\0\x04salt\0\0\0\0";
 
         for (rounds, valid) in [
             (0, false),
