@@ -1,21 +1,27 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-pub(crate) struct ContainerAttributes {
+use crate::tag::StringTags;
+
+pub(crate) struct ContainerAttributes<'a> {
     pub(crate) encoding: syn::Path,
     pub(crate) length_prefixed: bool,
     pub(crate) discriminant_type: Option<TokenStream>,
     pub(crate) error_type: Option<syn::Type>,
+    pub(crate) string_tags: Option<StringTags<'a>>,
 }
 
-impl TryFrom<&syn::DeriveInput> for ContainerAttributes {
+impl<'a> TryFrom<&'a syn::DeriveInput> for ContainerAttributes<'a> {
     type Error = syn::Error;
 
-    fn try_from(input: &syn::DeriveInput) -> Result<Self, Self::Error> {
+    fn try_from(input: &'a syn::DeriveInput) -> Result<Self, Self::Error> {
         let mut encoding = None;
         let mut length_prefixed = false;
         let mut discriminant_type = None;
         let mut error_type = None;
+        let mut string_tag = false;
+        let mut body_prefixed = false;
+        let mut private_use = false;
         for attr in &input.attrs {
             if attr.path().is_ident("ssh") {
                 attr.parse_nested_meta(|meta| {
@@ -32,6 +38,27 @@ impl TryFrom<&syn::DeriveInput> for ContainerAttributes {
                             return Err(meta.error("duplicate `error` attribute"));
                         }
                         error_type = Some(meta.value()?.parse()?);
+                    } else if meta.path.is_ident("tag") {
+                        if string_tag {
+                            return Err(meta.error("duplicate `tag` attribute"));
+                        }
+                        if meta.value()?.parse::<syn::LitStr>()?.value() != "string" {
+                            return Err(meta.error("expected `tag = \"string\"`"));
+                        }
+                        string_tag = true;
+                    } else if meta.path.is_ident("body") {
+                        if body_prefixed {
+                            return Err(meta.error("duplicate `body` attribute"));
+                        }
+                        if meta.value()?.parse::<syn::LitStr>()?.value() != "length_prefixed" {
+                            return Err(meta.error("expected `body = \"length_prefixed\"`"));
+                        }
+                        body_prefixed = true;
+                    } else if meta.path.is_ident("private_use") {
+                        if private_use {
+                            return Err(meta.error("duplicate `private_use` attribute"));
+                        }
+                        private_use = true;
                     } else {
                         return Err(syn::Error::new_spanned(meta.path, "unknown attribute"));
                     }
@@ -76,11 +103,33 @@ impl TryFrom<&syn::DeriveInput> for ContainerAttributes {
             }
         }
 
+        let string_tags = if string_tag {
+            let syn::Data::Enum(data) = &input.data else {
+                abort!(&input.ident, "string tags require an enum");
+            };
+            if discriminant_type.is_some() {
+                abort!(
+                    &input.ident,
+                    "cannot combine `#[repr(...)]` with string tags"
+                );
+            }
+            Some(StringTags::parse(data, body_prefixed, private_use)?)
+        } else {
+            if body_prefixed || private_use {
+                abort!(
+                    &input.ident,
+                    "`body` and `private_use` require `#[ssh(tag = \"string\")]`"
+                );
+            }
+            None
+        };
+
         Ok(Self {
             encoding: encoding.unwrap_or_else(|| syn::parse_quote!(::ssh_encoding)),
             length_prefixed,
             discriminant_type,
             error_type,
+            string_tags,
         })
     }
 }
@@ -115,7 +164,10 @@ impl TryFrom<&syn::Field> for FieldAttributes {
 pub(crate) fn validate_variant_attributes(variant: &syn::Variant) -> syn::Result<()> {
     for attr in &variant.attrs {
         if attr.path().is_ident("ssh") {
-            abort!(attr, "`#[ssh(...)]` is unsupported on enum variants");
+            abort!(
+                attr,
+                "variant attributes require `#[ssh(tag = \"string\")]`"
+            );
         }
     }
     Ok(())

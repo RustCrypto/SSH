@@ -19,6 +19,7 @@ macro_rules! abort {
 mod attributes;
 mod decode;
 mod encode;
+mod tag;
 
 use proc_macro::TokenStream;
 use syn::{DeriveInput, parse_macro_input};
@@ -31,6 +32,10 @@ use syn::{DeriveInput, parse_macro_input};
 /// Use `#[ssh(error = crate::Error)]` on the type to override the default
 /// `ssh_encoding::Error`. The chosen type must implement `From<ssh_encoding::Error>`
 /// and `From` for each field's decoding error.
+///
+/// Use `#[ssh(tag = "string")]` on an enum and `#[ssh(tag = "...")]` on
+/// each variant to dispatch on an SSH string. Unknown tags are rejected
+/// unless a length-prefixed body and an explicit `#[ssh(other)]` are used.
 ///
 /// [1]: https://docs.rs/ssh-encoding/latest/ssh_encoding/trait.Decode.html
 #[proc_macro_derive(Decode, attributes(ssh))]
@@ -46,6 +51,10 @@ pub fn derive_decode(input: TokenStream) -> TokenStream {
 ///
 /// Use `#[ssh(crate = path)]` on the type to select the path to `ssh-encoding`.
 /// The default is `::ssh_encoding`.
+///
+/// Use `#[ssh(tag = "string")]` on an enum and `#[ssh(tag = "...")]` on
+/// each variant to write an SSH string before its fields. Add
+/// `body = "length_prefixed"` to prefix the fields with their byte length.
 ///
 /// [1]: https://docs.rs/ssh-encoding/latest/ssh_encoding/trait.Encode.html
 #[proc_macro_derive(Encode, attributes(ssh))]
@@ -63,12 +72,14 @@ mod tests {
     use quote::quote;
 
     #[test]
-    fn reject_ssh_attributes_on_variants() {
+    fn reject_ssh_attributes_on_numeric_variants() {
         for derive in [encode::try_derive_encode, decode::try_derive_decode] {
             for option in [
                 quote!(length_prefixed),
                 quote!(error = crate::Error),
                 quote!(unknown),
+                quote!(tag = "a"),
+                quote!(other),
             ] {
                 let input = syn::parse_quote! {
                     #[repr(u8)]
@@ -80,10 +91,86 @@ mod tests {
                 let err = derive(input).expect_err("variant attribute should be rejected");
                 assert_eq!(
                     err.to_string(),
-                    "`#[ssh(...)]` is unsupported on enum variants"
+                    "variant attributes require `#[ssh(tag = \"string\")]`"
                 );
             }
         }
+    }
+
+    #[test]
+    fn reject_invalid_string_tags() {
+        let framed = r#"#[ssh(body = "length_prefixed")]"#;
+        for (attrs, variant, message) in [
+            ("", "B", "missing"),
+            ("", r#"#[ssh(tag = "\x61")] B"#, "duplicate SSH string tag"),
+            ("", r#"#[ssh(tag = "b")] B = 1"#, "numeric discriminants"),
+            ("#[repr(u8)]", "", "cannot combine"),
+            ("#[ssh(private_use)]", "", "private-use name"),
+            ("", "#[ssh(other)] B", "requires"),
+            ("", r#"#[ssh(tag = "b", other)] B"#, "only one"),
+            (framed, "#[ssh(other)] B(u8)", "unit variant"),
+            (
+                framed,
+                "#[ssh(other)] B, #[ssh(other)] C",
+                "duplicate `other`",
+            ),
+            (
+                framed,
+                "#[ssh(other)] B(String, #[ssh(length_prefixed)] Vec<u8>)",
+                "already length-prefixed",
+            ),
+        ] {
+            let source = format!(
+                r#"{attrs} #[ssh(tag = "string")] enum Message {{ #[ssh(tag = "a")] A, {variant} }}"#
+            );
+            for derive in [encode::try_derive_encode, decode::try_derive_decode] {
+                let input = syn::parse_str(&source).expect("valid enum");
+                let err = derive(input).expect_err("invalid tag configuration");
+                assert!(err.to_string().contains(message), "{err}");
+            }
+        }
+    }
+
+    #[test]
+    fn reject_invalid_container_attributes() {
+        for derive in [encode::try_derive_encode, decode::try_derive_decode] {
+            for option in [
+                quote!(private_use),
+                quote!(body = "length_prefixed"),
+                quote!(tag = "unknown"),
+                quote!(tag = "string", tag = "string"),
+                quote!(tag = "string", body = "invalid"),
+            ] {
+                let input = syn::parse_quote! {
+                    #[ssh(#option)]
+                    enum Message {
+                        #[ssh(tag = "a")]
+                        A,
+                    }
+                };
+                assert!(derive(input).is_err());
+            }
+            let input = syn::parse_quote! {
+                #[ssh(tag = "string")]
+                struct Message;
+            };
+            assert!(derive(input).is_err());
+        }
+    }
+
+    #[test]
+    fn reject_encode_for_skip_only_variant() {
+        let input = syn::parse_quote! {
+            #[ssh(tag = "string", body = "length_prefixed")]
+            enum Message {
+                #[ssh(tag = "a")]
+                A,
+                #[ssh(other)]
+                Other,
+            }
+        };
+        let err = encode::try_derive_encode(input).expect_err("discarded data");
+        assert!(err.to_string().contains("cannot encode"));
     }
 
     #[test]
