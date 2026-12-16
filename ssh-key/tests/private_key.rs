@@ -776,6 +776,32 @@ fn check_native_public(public: impl Into<PublicKey>, fixture: &str) {
     assert_eq!(public.into().key_data(), expected.key_data());
 }
 
+#[cfg(all(unix, feature = "sha2", feature = "std"))]
+#[test]
+fn write_openssh_file_restricts_existing_permissions() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    let key = PrivateKey::from_openssh(OPENSSH_ED25519_EXAMPLE).unwrap();
+    let dir = common::TempDir::new().unwrap();
+    let path = dir.path().join("key");
+    fs::write(&path, [0; 1024]).unwrap();
+
+    for (initial, expected) in [(0o644, 0o600), (0o200, 0o200)] {
+        fs::set_permissions(&path, fs::Permissions::from_mode(initial)).unwrap();
+        key.write_openssh_file(&path, LineEnding::LF).unwrap();
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            expected
+        );
+    }
+
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        key.to_openssh(LineEnding::LF).unwrap().as_bytes()
+    );
+}
+
 /// Parse PEM encoded using `PrivateKey::to_openssh` using the `ssh-keygen` utility.
 #[cfg(all(feature = "sha2", feature = "std"))]
 fn encoding_integration_test(private_key: PrivateKey) {
