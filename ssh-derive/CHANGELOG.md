@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.4.2 (2026-12-16)
+### Added
+- Derive `Encode` and `Decode` for enums with `#[ssh(tag = "string")]`. Each variant
+  has a unique SSH string tag. Use `private_use` to require RFC 4251 private-use names ([#695])
+- Use `body = "length_prefixed"` to encode the variant fields as a separate SSH string.
+  With this option, a `#[ssh(other)]` variant can skip or preserve unknown tags and bodies ([#695])
+
+[#695]: https://github.com/RustCrypto/SSH/pull/695
+
 ## 0.4.1 (2026-12-05)
 ### Added
 - Use `#[ssh(crate = path)]` on a struct or enum to override the path to `ssh-encoding`

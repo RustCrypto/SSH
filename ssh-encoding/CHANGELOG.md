@@ -4,13 +4,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.4.2 (2026-12-16)
+### Added
+- With the `derive` feature, use `#[ssh(tag = "string")]` to derive `Encode` and `Decode`
+  for string-tagged enums. See the examples for SSH channel requests and OpenSSH
+  certificate options and extensions ([#695])
+
+### Changed
+- The `derive` feature now requires `ssh-derive` v0.4.2 ([#698])
+
+[#695]: https://github.com/RustCrypto/SSH/pull/695
+[#698]: https://github.com/RustCrypto/SSH/pull/698
+
 ## 0.4.1 (2026-12-05)
 ### Added
 - With the `derive` feature, use `#[ssh(crate = path)]` to point the `Encode` and `Decode`
   derives at a renamed or re-exported `ssh-encoding` crate ([#676])
 
 ### Changed
-- The `derive` feature now requires `ssh-derive` 0.4.1 or later in the 0.4 series ([#677])
+- The `derive` feature now requires `ssh-derive` v0.4.1 ([#677])
 
 [#676]: https://github.com/RustCrypto/SSH/pull/676
 [#677]: https://github.com/RustCrypto/SSH/pull/677
