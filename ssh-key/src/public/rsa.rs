@@ -27,6 +27,18 @@ pub struct RsaPublicKey {
 }
 
 impl RsaPublicKey {
+    /// Minimum modulus size, in bits, for RSA public-key operations.
+    #[cfg(feature = "rsa")]
+    pub(crate) const MIN_SIZE: usize = rsa::PublicKey::MIN_SIZE;
+
+    /// Maximum modulus size, in bits, for RSA public-key operations.
+    #[cfg(feature = "rsa")]
+    pub(crate) const MAX_SIZE: usize = if cfg!(feature = "rsa-large-keys") {
+        Mpint::MAX_SIZE * 8
+    } else {
+        rsa::PublicKey::MAX_SIZE
+    };
+
     /// Create a new [`RsaPublicKey`] with the given components:
     ///
     /// - `e`: RSA public exponent.
@@ -108,9 +120,8 @@ impl TryFrom<&RsaPublicKey> for rsa::PublicKey {
     fn try_from(key: &RsaPublicKey) -> Result<rsa::PublicKey> {
         let n = Uint::from(&key.n);
         let e = Uint::from(&key.e);
-        let ret = rsa::PublicKey::new(n, e).map_err(|_| Error::Crypto)?;
-
-        Ok(ret)
+        rsa::PublicKey::new_with_size_limits(n, e, RsaPublicKey::MIN_SIZE..=RsaPublicKey::MAX_SIZE)
+            .map_err(|_| Error::Crypto)
     }
 }
 

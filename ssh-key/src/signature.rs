@@ -805,7 +805,10 @@ impl Verifier<Signature> for RsaPublicKey {
     fn verify(&self, message: &[u8], signature: &Signature) -> signature::Result<()> {
         match signature.algorithm {
             Algorithm::Rsa { hash } => {
-                let signature = rsa::pkcs1v15::Signature::try_from(signature.data.as_ref())?;
+                let signature = rsa::pkcs1v15::Signature::from_bytes_with_max_len(
+                    signature.data.as_ref(),
+                    RsaPublicKey::MAX_SIZE.div_ceil(8),
+                )?;
 
                 match hash {
                     #[cfg(not(all(feature = "rsa", feature = "sha1")))]
