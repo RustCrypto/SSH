@@ -13,6 +13,7 @@ use hmac::digest::KeyInit;
 use hmac::{Hmac, Mac};
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
+use zeroize::Zeroizing;
 
 use crate::private::KeypairData;
 use crate::public::KeyData;
@@ -114,7 +115,7 @@ pub(crate) enum Cipher {
 
 type Aes256CbcKey = [u8; 32];
 type Aes256CbcIv = [u8; 16];
-type HmacKey = Vec<u8>;
+type HmacKey = Zeroizing<Vec<u8>>;
 
 const PPK_V2_MAC_PREFIX: &str = "putty-private-key-file-mac-key";
 
@@ -125,7 +126,7 @@ impl Cipher {
     ) -> Result<(Aes256CbcKey, Aes256CbcIv, HmacKey), Error> {
         match &kdf {
             Kdf::Argon2 { .. } => {
-                let mut key_iv_mac = vec![0; 80];
+                let mut key_iv_mac = Zeroizing::new(vec![0; 80]);
                 kdf.derive(password.as_bytes(), &mut key_iv_mac)?;
                 let key = &key_iv_mac[..32];
                 let iv = &key_iv_mac[32..48];
@@ -135,16 +136,16 @@ impl Cipher {
                     key.try_into().unwrap(),
                     #[allow(clippy::unwrap_used)] // const size
                     iv.try_into().unwrap(),
-                    mac_key.into(),
+                    Zeroizing::new(mac_key.into()),
                 ))
             }
             Kdf::PpkV2 => {
-                let mut hashes = {
+                let mut hashes = Zeroizing::new({
                     let mut hash = Sha1::default();
                     hash.update([0, 0, 0, 0]);
                     hash.update(password.as_bytes());
                     hash.finalize().to_vec()
-                };
+                });
                 hashes.extend_from_slice(&{
                     let mut hash = Sha1::default();
                     hash.update([0, 0, 0, 1]);
@@ -156,13 +157,15 @@ impl Cipher {
                 let aes_key = hashes[..32].try_into().unwrap();
                 let iv = [0; 16];
 
-                let mac_key = {
-                    let mut hash = Sha1::default();
-                    hash.update(PPK_V2_MAC_PREFIX.as_bytes());
-                    hash.update(password.as_bytes());
-                    hash.finalize()
-                }
-                .to_vec();
+                let mac_key = Zeroizing::new(
+                    {
+                        let mut hash = Sha1::default();
+                        hash.update(PPK_V2_MAC_PREFIX.as_bytes());
+                        hash.update(password.as_bytes());
+                        hash.finalize()
+                    }
+                    .to_vec(),
+                );
 
                 Ok((aes_key, iv, mac_key))
             }
@@ -187,7 +190,7 @@ impl Cipher {
 pub(crate) struct PpkEncryption {
     pub cipher: Cipher,
     pub kdf: Kdf,
-    pub passphrase: String,
+    pub passphrase: Zeroizing<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -224,7 +227,7 @@ pub(crate) struct PpkWrapper {
     pub version: u8,
     pub algorithm: Algorithm,
     pub public_key: Option<Vec<u8>>,
-    pub private_key: Option<Vec<u8>>,
+    pub private_key: Option<Zeroizing<Vec<u8>>>,
     pub values: BTreeMap<PpkKey, String>,
 }
 
@@ -330,7 +333,7 @@ impl TryFrom<&str> for PpkWrapper {
             if key.ends_with("-Lines") {
                 let n_lines: usize = value.parse().map_err(PpkParseError::InvalidInteger)?;
 
-                let mut content = Vec::new();
+                let mut content = Zeroizing::new(Vec::new());
                 for _ in 0..n_lines {
                     let line = lines.next().ok_or(PpkParseError::Eof)?;
                     content.extend_from_slice(line.as_bytes());
@@ -341,7 +344,7 @@ impl TryFrom<&str> for PpkWrapper {
 
                 match key {
                     "Public-Lines" => public_key = Some(decoded.to_vec()),
-                    "Private-Lines" => private_key = Some(decoded.to_vec()),
+                    "Private-Lines" => private_key = Some(Zeroizing::new(decoded.to_vec())),
                     _ => return Err(PpkParseError::UnknownKey),
                 }
             } else {
@@ -368,7 +371,10 @@ pub(crate) struct PpkContainer {
 }
 
 impl PpkContainer {
-    pub(crate) fn new(mut ppk: PpkWrapper, passphrase: Option<String>) -> Result<Self, Error> {
+    pub(crate) fn new(
+        mut ppk: PpkWrapper,
+        passphrase: Option<Zeroizing<String>>,
+    ) -> Result<Self, Error> {
         let encryption = match ppk.values.get(&PpkKey::Encryption).map(String::as_str) {
             None | Some("none") => None,
             Some("aes256-cbc") => {
@@ -414,20 +420,20 @@ impl PpkContainer {
         }
 
         let mac_buffer = {
-            let mut buf = vec![];
-            ppk.algorithm.encode(&mut buf)?;
+            let mut buf = Zeroizing::new(vec![]);
+            ppk.algorithm.encode(&mut *buf)?;
             ppk.values
                 .get(&PpkKey::Encryption)
                 .map(String::as_bytes)
                 .unwrap_or_default()
-                .encode(&mut buf)?;
+                .encode(&mut *buf)?;
             comment
                 .as_ref()
                 .map(String::as_bytes)
                 .unwrap_or_default()
-                .encode(&mut buf)?;
-            public_key.encode(&mut buf)?;
-            private_key.encode(&mut buf)?;
+                .encode(&mut *buf)?;
+            public_key.encode(&mut *buf)?;
+            private_key.as_slice().encode(&mut *buf)?;
             buf
         };
 
@@ -436,7 +442,7 @@ impl PpkContainer {
                 2 => {
                     let mut hash = Sha1::new();
                     hash.update(PPK_V2_MAC_PREFIX.as_bytes());
-                    hash.finalize().to_vec()
+                    Zeroizing::new(hash.finalize().to_vec())
                 }
                 3 => HmacKey::default(),
                 _ => unreachable!(),
