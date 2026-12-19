@@ -12,6 +12,31 @@ const ALGORITHMS: [(Algorithm, &str); 3] = [
     (Algorithm::MlDsa87, "ssh-mldsa-87"),
 ];
 
+/// PKIX-SSH 20.1, `regress/unittests/sshkey/testdata/mldsa_{1,2}` and
+/// their `.fp` files. Go's `ssh.TestMLDSAPKIXSSHPublicKey` uses the first key.
+#[test]
+fn pkix_ssh_fingerprints() {
+    use hex_literal::hex;
+    use ssh_key::{HashAlg, private::MlDsaKeypair};
+
+    // The fingerprint covers the SSH algorithm name and both string lengths
+    // as well as the raw public key derived from the PKCS#8 seed.
+    for (seed, expected) in [
+        (
+            hex!("f6308b132a453f09aa6db9c8af14a8700f18a22f26cc9926fe2c11046a647a7f"),
+            "SHA256:c3jQNlq1/hwElvQy4QnJom72rW3rRoUSU97F0d2tvyw",
+        ),
+        (
+            hex!("e3f2d8e3219651443a7b27f3df653819e492a689f220cd74c1f583c68cb7c250"),
+            "SHA256:E9AXhT4YYApkQLRgPAQJD+fD4RTszba7aGnTwsKzlkY",
+        ),
+    ] {
+        let pair = MlDsaKeypair::from_seed(Algorithm::MlDsa65, &seed).unwrap();
+        let key = PrivateKey::from(pair);
+        assert_eq!(key.fingerprint(HashAlg::Sha256).to_string(), expected);
+    }
+}
+
 #[test]
 fn openssh_key_files() {
     let mut rng = ChaCha8Rng::from_seed([3; 32]);
@@ -79,19 +104,46 @@ fn sshsig_round_trip() {
 #[cfg(feature = "alloc")]
 #[test]
 fn certificates_with_distinct_subject_and_ca_algorithms() {
-    use ssh_key::{Certificate, HashAlg, certificate::Builder};
+    use hex_literal::hex;
+    use sha2::{Digest, Sha256};
+    use ssh_key::{Certificate, HashAlg, certificate::Builder, private::MlDsaKeypair};
+
+    // SHA-256 of Certificate.Marshal() from golang.org/x/crypto/ssh v0.62.0.
+    // SignCert reads a 32-byte zero nonce. Its crypto.Signer delegates to
+    // Go 1.27.5's mldsa.PrivateKey.SignDeterministic with an empty context.
+    // Each seed is the indicated byte repeated 32 times.
+    let vectors = [
+        (
+            0x44,
+            hex!("659b0fce3a0b520f8c34b09f8b07d19a3474f497930e9ff02e457267b9c1c401"),
+        ),
+        (
+            0x65,
+            hex!("f137446ce95cc9c2c64565bf4a259f25b38e48a246c6481b7acb03bcdc8a912b"),
+        ),
+        (
+            0x87,
+            hex!("091619fa2566c72d3f9e90b74e67d4b2f4611841e55e1d44ff06fd181d3d158e"),
+        ),
+    ];
 
     // Rotate the issuer so each parameter set appears once in each role.
-    let mut rng = ChaCha8Rng::from_seed([5; 32]);
-    let mut ca = PrivateKey::random(&mut rng, Algorithm::MlDsa87).unwrap();
-    for (algorithm, name) in ALGORITHMS {
-        let subject = PrivateKey::random(&mut rng, algorithm.clone()).unwrap();
+    let mut ca =
+        PrivateKey::from(MlDsaKeypair::from_seed(Algorithm::MlDsa87, &[0x87; 32]).unwrap());
+    for ((algorithm, name), (seed, expected)) in ALGORITHMS.into_iter().zip(vectors) {
+        let subject =
+            PrivateKey::from(MlDsaKeypair::from_seed(algorithm.clone(), &[seed; 32]).unwrap());
         let mut builder = Builder::new([0; 32], subject.public_key(), 10, 20).unwrap();
         builder.valid_principal("user").unwrap();
         let issuer = ca.key_data().mldsa().unwrap();
-        let text = builder.sign(issuer).unwrap().to_openssh().unwrap();
+        let cert = builder.sign(issuer).unwrap();
+        assert_eq!(
+            Sha256::digest(cert.to_bytes().unwrap()).as_slice(),
+            expected
+        );
 
         // Go's x/crypto/ssh defines these vendor-specific certificate names.
+        let text = cert.to_openssh().unwrap();
         assert!(text.starts_with(&format!("{name}-cert-v01@golang.org ")));
         let cert = Certificate::from_openssh(&text).unwrap();
         assert_eq!(cert.algorithm(), algorithm);
