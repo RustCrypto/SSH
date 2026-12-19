@@ -12,7 +12,7 @@ use {alloc::vec::Vec, signature::SignatureEncoding};
 type SignatureData = Vec<u8>;
 
 #[cfg(not(feature = "alloc"))]
-use crate::composite::SignatureData;
+use crate::mldsa::SignatureData;
 
 #[cfg(feature = "ed25519")]
 use crate::{private::Ed25519Keypair, public::Ed25519PublicKey};
@@ -62,6 +62,12 @@ const DSA_SIGNATURE_SIZE: usize = DSA_COMPONENT_SIZE * 2;
 const ED25519_SIGNATURE_SIZE: usize = 64;
 const SK_SIGNATURE_TRAILER_SIZE: usize = 5; // flags(u8), counter(u32)
 const SK_ED25519_SIGNATURE_SIZE: usize = ED25519_SIGNATURE_SIZE + SK_SIGNATURE_TRAILER_SIZE;
+#[cfg(feature = "mldsa-standalone")]
+const MLDSA44_SIGNATURE_SIZE: usize = size_of::<ml_dsa::EncodedSignature<ml_dsa::MlDsa44>>();
+#[cfg(feature = "mldsa-standalone")]
+const MLDSA65_SIGNATURE_SIZE: usize = size_of::<ml_dsa::EncodedSignature<ml_dsa::MlDsa65>>();
+#[cfg(any(feature = "mldsa-standalone", all(feature = "mldsa", feature = "p384")))]
+const MLDSA87_SIGNATURE_SIZE: usize = size_of::<ml_dsa::EncodedSignature<ml_dsa::MlDsa87>>();
 #[cfg(all(feature = "mldsa", feature = "ed25519"))]
 const MLDSA44_ED25519_SIGNATURE_SIZE: usize = MlDsa44Ed25519PublicKey::SIGNATURE_SIZE;
 
@@ -93,7 +99,7 @@ where
 /// general-purpose signing functionality using SSH keys.
 ///
 /// Without `alloc`, the raw signature bytes are stored inline. Capacity is the
-/// maximum canonical signature length of the enabled composite algorithms.
+/// maximum canonical signature length of the enabled ML-DSA algorithms.
 /// Noncanonical signatures with redundant `mpint` padding can exceed this limit.
 ///
 /// From OpenSSH's [draft-ietf-sshm-cert] specification:
@@ -175,12 +181,18 @@ impl Signature {
             Algorithm::SkEd25519 if data.len() == SK_ED25519_SIGNATURE_SIZE => (),
             Algorithm::SkEcdsaSha2NistP256 => ecdsa_sig_size(&data, EcdsaCurve::NistP256, true)?,
             Algorithm::Rsa { .. } => (),
+            #[cfg(feature = "mldsa-standalone")]
+            Algorithm::MlDsa44 if data.len() == MLDSA44_SIGNATURE_SIZE => (),
+            #[cfg(feature = "mldsa-standalone")]
+            Algorithm::MlDsa65 if data.len() == MLDSA65_SIGNATURE_SIZE => (),
+            #[cfg(feature = "mldsa-standalone")]
+            Algorithm::MlDsa87 if data.len() == MLDSA87_SIGNATURE_SIZE => (),
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
             Algorithm::MlDsa44Ed25519 if data.len() == MLDSA44_ED25519_SIGNATURE_SIZE => (),
             #[cfg(all(feature = "mldsa", feature = "p384"))]
             Algorithm::MlDsa87P384 => {
                 let ecdsa = data
-                    .get(size_of::<ml_dsa::EncodedSignature<ml_dsa::MlDsa87>>()..)
+                    .get(MLDSA87_SIGNATURE_SIZE..)
                     .ok_or(encoding::Error::Length)?;
                 ecdsa_sig_size(ecdsa, EcdsaCurve::NistP384, false)?;
             }
@@ -373,6 +385,8 @@ impl Signer<Signature> for private::KeypairData {
             Self::Ed25519(keypair) => keypair.try_sign(message),
             #[cfg(feature = "rsa")]
             Self::Rsa(keypair) => keypair.try_sign(message),
+            #[cfg(feature = "mldsa-standalone")]
+            Self::MlDsa(keypair) => keypair.try_sign(message),
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
             Self::MlDsa44Ed25519(keypair) => keypair.try_sign(message),
             #[cfg(all(feature = "mldsa", feature = "p384"))]
@@ -405,6 +419,8 @@ impl Verifier<Signature> for public::KeyData {
             Self::SkEcdsaSha2NistP256(pk) => pk.verify(message, signature),
             #[cfg(feature = "rsa")]
             Self::Rsa(pk) => pk.verify(message, signature),
+            #[cfg(feature = "mldsa-standalone")]
+            Self::MlDsa(pk) => pk.verify(message, signature),
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
             Self::MlDsa44Ed25519(pk) => pk.verify(message, signature),
             #[cfg(all(feature = "mldsa", feature = "p384"))]

@@ -1,14 +1,19 @@
-//! Inline signature storage sized for the largest enabled SSH composite.
+//! Inline signature storage sized for the largest enabled ML-DSA algorithm.
 
 use core::ops::Deref;
 use encoding::{Decode, Decoder, Error, Reader, Result, Writer};
 
 #[cfg(feature = "p384")]
-const CAPACITY: usize = super::MlDsa87P384PublicKey::MAX_SIGNATURE_SIZE;
-#[cfg(all(not(feature = "p384"), feature = "ed25519"))]
-const CAPACITY: usize = super::MlDsa44Ed25519PublicKey::SIGNATURE_SIZE;
-// The composite module emits a diagnostic when neither algorithm is enabled.
-#[cfg(not(any(feature = "p384", feature = "ed25519")))]
+const CAPACITY: usize = crate::public::MlDsa87P384PublicKey::MAX_SIGNATURE_SIZE;
+#[cfg(all(not(feature = "p384"), feature = "mldsa-standalone"))]
+const CAPACITY: usize = size_of::<ml_dsa::EncodedSignature<ml_dsa::MlDsa87>>();
+#[cfg(all(
+    not(any(feature = "p384", feature = "mldsa-standalone")),
+    feature = "ed25519"
+))]
+const CAPACITY: usize = crate::public::MlDsa44Ed25519PublicKey::SIGNATURE_SIZE;
+// The parent module emits a diagnostic when no algorithm is enabled.
+#[cfg(not(any(feature = "p384", feature = "ed25519", feature = "mldsa-standalone")))]
 const CAPACITY: usize = 0;
 
 #[derive(Clone, Eq, Hash, Ord, PartialEq, PartialOrd)]

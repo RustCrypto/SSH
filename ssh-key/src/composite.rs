@@ -37,15 +37,10 @@
 //!
 //! [draft-ietf-sshm-composite-sigs]: https://www.ietf.org/archive/id/draft-ietf-sshm-composite-sigs-01.html
 
-#[cfg(not(any(feature = "ed25519", feature = "p384")))]
-compile_error!("the `mldsa` feature requires `ed25519` or `p384`");
-
 #[cfg(feature = "ed25519")]
 mod mldsa44_ed25519;
 #[cfg(feature = "p384")]
 mod mldsa87_p384;
-#[cfg(not(feature = "alloc"))]
-mod signature_data;
 
 #[cfg(feature = "ed25519")]
 pub use mldsa44_ed25519::{
@@ -53,32 +48,13 @@ pub use mldsa44_ed25519::{
 };
 #[cfg(feature = "p384")]
 pub use mldsa87_p384::{MlDsa87P384Keypair, MlDsa87P384PrivateKey, MlDsa87P384PublicKey};
-#[cfg(not(feature = "alloc"))]
-pub(crate) use signature_data::SignatureData;
 
 use crate::{Error, Result};
 use encoding::Writer;
-use ml_dsa::{EncodedVerifyingKey, ExpandedSigningKey, MlDsaParams, VerifyingKey};
+use ml_dsa::{ExpandedSigningKey, MlDsaParams, VerifyingKey};
 use rand_core::TryCryptoRng;
 use sha2::{Digest, Sha512};
 use signature::{Signer, Verifier};
-
-#[cfg(feature = "alloc")]
-type PublicKeyBytes<P> = alloc::boxed::Box<EncodedVerifyingKey<P>>;
-#[cfg(not(feature = "alloc"))]
-type PublicKeyBytes<P> = EncodedVerifyingKey<P>;
-
-fn derive_public_key<P: MlDsaParams>(seed: &ml_dsa::Seed) -> PublicKeyBytes<P> {
-    let key = ml_dsa::SigningKey::<P>::from_seed(seed);
-    #[cfg(feature = "alloc")]
-    {
-        key.as_ref().encode().into()
-    }
-    #[cfg(not(feature = "alloc"))]
-    {
-        signature::Keypair::verifying_key(&key).encode()
-    }
-}
 
 const PREFIX: &[u8] = b"CompositeAlgorithmSignatures2025";
 const MLDSA87_P384_LABEL: &[u8] = b"COMPSIG-MLDSA87-ECDSA-P384-SHA512";

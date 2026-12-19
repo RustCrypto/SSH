@@ -18,12 +18,21 @@ use super::{EcdsaPublicKey, SkEcdsaSha2NistP256};
 use super::MlDsa44Ed25519PublicKey;
 #[cfg(all(feature = "mldsa", feature = "p384"))]
 use super::MlDsa87P384PublicKey;
+#[cfg(feature = "mldsa-standalone")]
+use super::MlDsaPublicKey;
 
 #[cfg(feature = "sha2")]
 use crate::{Fingerprint, HashAlg};
 
 /// Public key data.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, PartialOrd, Ord)]
+#[cfg_attr(
+    all(feature = "mldsa", not(feature = "alloc")),
+    allow(
+        clippy::large_enum_variant,
+        reason = "heapless ML-DSA keys must be stored inline"
+    )
+)]
 #[non_exhaustive]
 pub enum KeyData {
     /// Digital Signature Algorithm (DSA) public key data.
@@ -40,6 +49,10 @@ pub enum KeyData {
     /// RSA public key data.
     #[cfg(feature = "alloc")]
     Rsa(RsaPublicKey),
+
+    /// Standalone ML-DSA public key data.
+    #[cfg(feature = "mldsa-standalone")]
+    MlDsa(MlDsaPublicKey),
 
     /// MLDSA44-Ed25519 public key data.
     #[cfg(all(feature = "mldsa", feature = "ed25519"))]
@@ -83,6 +96,8 @@ impl KeyData {
             Self::Ed25519(_) => Algorithm::Ed25519,
             #[cfg(feature = "alloc")]
             Self::Rsa(_) => Algorithm::Rsa { hash: None },
+            #[cfg(feature = "mldsa-standalone")]
+            Self::MlDsa(key) => key.algorithm(),
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
             Self::MlDsa44Ed25519(key) => key.algorithm(),
             #[cfg(all(feature = "mldsa", feature = "p384"))]
@@ -142,6 +157,16 @@ impl KeyData {
     pub fn rsa(&self) -> Option<&RsaPublicKey> {
         match self {
             Self::Rsa(key) => Some(key),
+            _ => None,
+        }
+    }
+
+    /// Get the standalone ML-DSA public key if this key is the correct type.
+    #[cfg(feature = "mldsa-standalone")]
+    #[must_use]
+    pub fn mldsa(&self) -> Option<&MlDsaPublicKey> {
+        match self {
+            Self::MlDsa(key) => Some(key),
             _ => None,
         }
     }
@@ -242,7 +267,14 @@ impl KeyData {
         matches!(self, Self::Rsa(_))
     }
 
-    /// Is this key an ML-DSA key?
+    /// Is this a standalone ML-DSA key?
+    #[cfg(feature = "mldsa-standalone")]
+    #[must_use]
+    pub fn is_mldsa(&self) -> bool {
+        matches!(self, Self::MlDsa(_))
+    }
+
+    /// Is this key an ML-DSA-44/Ed25519 composite key?
     #[cfg(all(feature = "mldsa", feature = "ed25519"))]
     #[must_use]
     pub fn is_mldsa44_ed25519(&self) -> bool {
@@ -301,6 +333,13 @@ impl KeyData {
             Algorithm::Ed25519 => Ed25519PublicKey::decode(reader).map(Self::Ed25519),
             #[cfg(feature = "alloc")]
             Algorithm::Rsa { .. } => RsaPublicKey::decode(reader).map(Self::Rsa),
+            #[cfg(feature = "mldsa-standalone")]
+            Algorithm::MlDsa44 | Algorithm::MlDsa65 | Algorithm::MlDsa87 => {
+                match MlDsaPublicKey::decode(reader)? {
+                    key if key.algorithm() == algorithm => Ok(Self::MlDsa(key)),
+                    _ => Err(Error::AlgorithmUnknown),
+                }
+            }
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
             Algorithm::MlDsa44Ed25519 => {
                 MlDsa44Ed25519PublicKey::decode(reader).map(Self::MlDsa44Ed25519)
@@ -342,6 +381,8 @@ impl KeyData {
             Self::Ed25519(key) => key.encoded_len(),
             #[cfg(feature = "alloc")]
             Self::Rsa(key) => key.encoded_len(),
+            #[cfg(feature = "mldsa-standalone")]
+            Self::MlDsa(key) => key.encoded_len(),
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
             Self::MlDsa44Ed25519(key) => key.encoded_len(),
             #[cfg(all(feature = "mldsa", feature = "p384"))]
@@ -366,6 +407,8 @@ impl KeyData {
             Self::Ed25519(key) => key.encode(writer),
             #[cfg(feature = "alloc")]
             Self::Rsa(key) => key.encode(writer),
+            #[cfg(feature = "mldsa-standalone")]
+            Self::MlDsa(key) => key.encode(writer),
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
             Self::MlDsa44Ed25519(key) => key.encode(writer),
             #[cfg(all(feature = "mldsa", feature = "p384"))]
@@ -447,6 +490,20 @@ impl From<Ed25519PublicKey> for KeyData {
 impl From<RsaPublicKey> for KeyData {
     fn from(public_key: RsaPublicKey) -> KeyData {
         Self::Rsa(public_key)
+    }
+}
+
+#[cfg(feature = "mldsa-standalone")]
+impl From<MlDsaPublicKey> for KeyData {
+    fn from(public_key: MlDsaPublicKey) -> KeyData {
+        Self::MlDsa(public_key)
+    }
+}
+
+#[cfg(feature = "mldsa-standalone")]
+impl From<&crate::private::MlDsaKeypair> for KeyData {
+    fn from(keypair: &crate::private::MlDsaKeypair) -> KeyData {
+        Self::MlDsa(keypair.into())
     }
 }
 

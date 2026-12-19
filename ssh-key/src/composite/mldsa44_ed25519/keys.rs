@@ -2,7 +2,7 @@
 
 use crate::{
     Algorithm, Error, Result,
-    composite::{PublicKeyBytes, derive_public_key},
+    mldsa::{PublicKeyBytes, derive_public_key},
     private::Ed25519PrivateKey,
     public::Ed25519PublicKey,
 };
