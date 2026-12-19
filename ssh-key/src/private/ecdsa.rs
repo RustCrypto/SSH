@@ -3,7 +3,7 @@
 use crate::{Algorithm, EcdsaCurve, Error, Result, public::EcdsaPublicKey};
 use core::fmt;
 use ctutils::{Choice, CtEq};
-use encoding::{CheckedSum, Decode, Decoder, Encode, Reader, Writer};
+use encoding::{CheckedSum, Decode, Decoder, Encode, MpintRef, Reader, Writer};
 use sec1::consts::{U32, U48, U66};
 use zeroize::Zeroize;
 
@@ -38,11 +38,6 @@ impl<const SIZE: usize> EcdsaPrivateKey<SIZE> {
     #[must_use]
     pub fn into_bytes(self) -> [u8; SIZE] {
         self.bytes
-    }
-
-    /// Does this private key need to be prefixed with a leading zero?
-    fn needs_leading_zero(&self) -> bool {
-        self.bytes[0] >= 0x80
     }
 }
 
@@ -95,22 +90,16 @@ impl<const SIZE: usize> Decode for EcdsaPrivateKey<SIZE> {
     }
 }
 
+/// Encodes the scalar as a minimal `mpint` ([RFC 4251 Section 5]).
+///
+/// [RFC 4251 Section 5]: https://datatracker.ietf.org/doc/html/rfc4251#section-5
 impl<const SIZE: usize> Encode for EcdsaPrivateKey<SIZE> {
     fn encoded_len(&self) -> encoding::Result<usize> {
-        [4, self.needs_leading_zero().into(), SIZE].checked_sum()
+        MpintRef::from_bytes(&self.bytes)?.encoded_len()
     }
 
     fn encode(&self, writer: &mut impl Writer) -> encoding::Result<()> {
-        [self.needs_leading_zero().into(), SIZE]
-            .checked_sum()?
-            .encode(writer)?;
-
-        if self.needs_leading_zero() {
-            writer.write(&[0])?;
-        }
-
-        writer.write(&self.bytes)?;
-        Ok(())
+        MpintRef::from_bytes(&self.bytes)?.encode(writer)
     }
 }
 

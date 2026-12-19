@@ -29,6 +29,15 @@ fn decode_short_p256_openssh() {
     }
 }
 
+#[cfg(feature = "alloc")]
+#[test]
+fn encode_short_p256_openssh() {
+    // OpenSSH writes the 31-byte scalar as a minimal `mpint`; re-encoding must match byte for byte.
+    let key = PrivateKey::from_openssh(SHORT_P256_KEY).unwrap();
+    let encoded = key.to_openssh(ssh_key::LineEnding::LF).unwrap();
+    assert_eq!(encoded.as_str(), SHORT_P256_KEY);
+}
+
 #[cfg(feature = "encryption")]
 #[test]
 fn encrypt_decrypt_short_p256() {
@@ -84,7 +93,12 @@ fn check_scalar_encodings<const SIZE: usize>() {
                 .all(|byte| *byte == 0)
         );
 
-        // Keep accepting fixed-width encodings, including redundant leading zeros.
+        // Accepts the fixed-width encoding written by `ssh-key` 0.7.0 and earlier.
+        let mut fixed_width = vec![0; SIZE - len];
+        fixed_width.extend_from_slice(&bytes);
+        assert_eq!(decode_scalar::<SIZE>(&fixed_width).unwrap(), private);
+
+        // Round-trips through `Encode`.
         let mut encoded = [0u8; 96];
         let mut writer = Base64Writer::new(&mut encoded).unwrap();
         private.encode(&mut writer).unwrap();
@@ -93,6 +107,12 @@ fn check_scalar_encodings<const SIZE: usize>() {
         assert_eq!(private.encoded_len().unwrap(), reader.remaining_len());
         let decoded = EcdsaPrivateKey::<SIZE>::decode(&mut reader).unwrap();
         assert_eq!(private, reader.finish(decoded).unwrap());
+
+        // Encodes the scalar at its own length, without leading zero padding.
+        let mut expected = [0u8; 96];
+        let mut writer = Base64Writer::new(&mut expected).unwrap();
+        bytes.as_slice().encode(&mut writer).unwrap();
+        assert_eq!(encoded, writer.finish().unwrap());
 
         // A set high bit requires a leading sign byte, regardless of magnitude length.
         bytes[0] = 0x80;
