@@ -50,8 +50,8 @@ methods with a type that implements `AssociatedHashAlg`.
   - [x] OpenSSH certificate validation
   - [x] OpenSSH certificate authority (CA) support i.e. cert builder/signer
 - [x] Private key encryption/decryption (`bcrypt-pbkdf` + `aes256-ctr` only)
-- [x] Private key generation support: DSA, Ed25519, ECDSA (P-256/P-384/P-521),
-      RSA, MLDSA44-Ed25519, and MLDSA87-P384
+- [x] Private key generation support for DSA, Ed25519, ECDSA (P-256/P-384/P-521),
+      RSA, ML-DSA (44/65/87), MLDSA44-Ed25519, and MLDSA87-P384
 - [x] FIDO/U2F key support (`sk-*`) as specified in [PROTOCOL.u2f]
 - [x] Fingerprint support
   - [x] "randomart" fingerprint visualizations
@@ -82,6 +82,9 @@ methods with a type that implements `AssociatedHashAlg`.
 | `ssh‑rsa`                            | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅     | `rsa`     | `alloc`  |
 | `sk‑ecdsa‑sha2‑nistp256@openssh.com` | ✅     | ✅     | ✅   | ⛔     | ⛔️   | ✅️     | ⛔        | `alloc`  |
 | `sk‑ssh‑ed25519@openssh.com`         | ✅     | ✅     | ✅   | ⛔     | ⛔️   | ✅️️     | `ed25519` | `alloc`  |
+| `ssh-mldsa-44`                       | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `mldsa-standalone` | `no_alloc` |
+| `ssh-mldsa-65`                       | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `mldsa-standalone` | `no_alloc` |
+| `ssh-mldsa-87`                       | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `mldsa-standalone` | `no_alloc` |
 | `ssh-mldsa44-ed25519`                | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `mldsa44-ed25519` | `no_alloc` |
 | `ssh-mldsa87-p384`                   | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅️     | `mldsa87-p384` | `no_alloc` |
 
@@ -95,14 +98,26 @@ The "Feature" column lists the name of `ssh-key` crate features which can
 be enabled to provide full support for the "Keygen", "Sign", and "Verify"
 functionality for a particular SSH key algorithm.
 
-`mldsa` enables the SSH composite for each enabled curve and requires at least
-one of `ed25519` or `p384`. Use `mldsa44-ed25519` or `mldsa87-p384` to select
-a pair, or combine `mldsa` with `crypto` to enable both composites.
+### ML-DSA
+
+Enable `mldsa-standalone` for `Algorithm::MlDsa44`, `Algorithm::MlDsa65`, and
+`Algorithm::MlDsa87`. These use the public key and signature formats from
+[draft-sfluhrer-ssh-mldsa-08] and pure ML-DSA with an empty context.
+The draft leaves private key storage and certificate names unspecified.
+The OpenSSH private record follows [AsyncSSH] and stores the raw public key
+and the 32-byte seed as two SSH strings. Expanded private keys are unsupported.
+Certificates use [Go's vendor names], e.g. `ssh-mldsa-87-cert-v01@golang.org`.
+Use a dedicated seed for each key, including each component of a composite.
+
+All three ML-DSA features enable the shared `mldsa` feature. Combining it
+with `ed25519` or `p384` enables the corresponding composite. Select a pair
+with `mldsa44-ed25519` or `mldsa87-p384`, or combine `mldsa` with `crypto`
+to enable both composites.
 
 Both composites are specified in [draft-ietf-sshm-composite-sigs-01].
 The Ed25519 variant shipped in [OpenSSH 10.6].
 
-With default features disabled, both composites support key generation, OpenSSH
+With default features disabled, all five algorithms support key generation, OpenSSH
 key encoding and decoding, and signing and verification with `Signature`.
 Heapless builds store the public key and signature bytes inline. ML-DSA also
 uses stack space for its working buffers. Certificates and `SshSig` require
@@ -141,6 +156,9 @@ dual licensed as above, without any additional terms or conditions.
 [//]: # (links)
 
 [RustCrypto]: https://github.com/rustcrypto
+[draft-sfluhrer-ssh-mldsa-08]: https://www.ietf.org/archive/id/draft-sfluhrer-ssh-mldsa-08.html
+[AsyncSSH]: https://github.com/ronf/asyncssh/commit/8f45f53c7b8f2d96858cdd3b60deb45de4f05f1e
+[Go's vendor names]: https://go.googlesource.com/crypto/+/b39ff6d641ecc5bb4b241737cb0c6b646f3e12a9
 [draft-ietf-sshm-composite-sigs-01]: https://datatracker.ietf.org/doc/html/draft-ietf-sshm-composite-sigs-01
 [OpenSSH 10.6]: https://www.openssh.org/txt/release-10.6
 [RFC4251]: https://datatracker.ietf.org/doc/html/rfc4251

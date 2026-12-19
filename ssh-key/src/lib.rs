@@ -137,10 +137,12 @@ mod kdf;
 
 #[cfg(feature = "alloc")]
 mod comment;
-#[cfg(feature = "mldsa")]
+#[cfg(all(feature = "mldsa", any(feature = "ed25519", feature = "p384")))]
 mod composite;
 #[cfg(feature = "std")]
 mod dot_ssh;
+#[cfg(feature = "mldsa")]
+mod mldsa;
 #[cfg(feature = "ppk")]
 mod ppk;
 #[cfg(any(feature = "alloc", feature = "mldsa"))]

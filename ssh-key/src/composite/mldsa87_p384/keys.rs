@@ -2,7 +2,7 @@
 
 use crate::{
     Algorithm, Error, Result,
-    composite::{PublicKeyBytes, derive_public_key},
+    mldsa::{PublicKeyBytes, derive_public_key},
 };
 use cipher::cipher::common::Generate;
 use core::fmt;

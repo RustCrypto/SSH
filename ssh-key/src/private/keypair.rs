@@ -15,6 +15,8 @@ use {
 use super::MlDsa44Ed25519Keypair;
 #[cfg(all(feature = "mldsa", feature = "p384"))]
 use super::MlDsa87P384Keypair;
+#[cfg(feature = "mldsa-standalone")]
+use super::MlDsaKeypair;
 
 #[cfg(feature = "ecdsa")]
 use super::EcdsaKeypair;
@@ -28,6 +30,13 @@ use super::SkEcdsaSha2NistP256;
 /// supported digital signature algorithms.
 // TODO(tarcieri): pseudo-private keys for FIDO/U2F security keys
 #[derive(Clone, Debug)]
+#[cfg_attr(
+    all(feature = "mldsa", not(feature = "alloc")),
+    allow(
+        clippy::large_enum_variant,
+        reason = "heapless ML-DSA keys must be stored inline"
+    )
+)]
 #[non_exhaustive]
 pub enum KeypairData {
     /// Digital Signature Algorithm (DSA) keypair.
@@ -48,6 +57,10 @@ pub enum KeypairData {
     /// RSA keypair.
     #[cfg(feature = "alloc")]
     Rsa(RsaKeypair),
+
+    /// Standalone ML-DSA keypair.
+    #[cfg(feature = "mldsa-standalone")]
+    MlDsa(MlDsaKeypair),
 
     /// MLDSA44-Ed25519 keypair
     #[cfg(all(feature = "mldsa", feature = "ed25519"))]
@@ -90,6 +103,8 @@ impl KeypairData {
             Self::Encrypted(_) => return Err(Error::Encrypted),
             #[cfg(feature = "alloc")]
             Self::Rsa(_) => Algorithm::Rsa { hash: None },
+            #[cfg(feature = "mldsa-standalone")]
+            Self::MlDsa(key) => key.algorithm(),
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
             Self::MlDsa44Ed25519(key) => key.algorithm(),
             #[cfg(all(feature = "mldsa", feature = "p384"))]
@@ -149,6 +164,16 @@ impl KeypairData {
     pub fn rsa(&self) -> Option<&RsaKeypair> {
         match self {
             Self::Rsa(key) => Some(key),
+            _ => None,
+        }
+    }
+
+    /// Get the standalone ML-DSA keypair if this key is the correct type.
+    #[cfg(feature = "mldsa-standalone")]
+    #[must_use]
+    pub fn mldsa(&self) -> Option<&MlDsaKeypair> {
+        match self {
+            Self::MlDsa(key) => Some(key),
             _ => None,
         }
     }
@@ -244,6 +269,13 @@ impl KeypairData {
         matches!(self, Self::Rsa(_))
     }
 
+    /// Is this a standalone ML-DSA key?
+    #[cfg(feature = "mldsa-standalone")]
+    #[must_use]
+    pub fn is_mldsa(&self) -> bool {
+        matches!(self, Self::MlDsa(_))
+    }
+
     /// Is this key an ML-DSA-44-Ed25519 composite key?
     #[cfg(all(feature = "mldsa", feature = "ed25519"))]
     #[must_use]
@@ -294,6 +326,8 @@ impl KeypairData {
             Self::Encrypted(ciphertext) => ciphertext.as_ref(),
             #[cfg(feature = "alloc")]
             Self::Rsa(rsa) => rsa.private().d().as_bytes(),
+            #[cfg(feature = "mldsa-standalone")]
+            Self::MlDsa(key) => key.seed().as_slice(),
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
             Self::MlDsa44Ed25519(mldsa) => mldsa.private().checkint_bytes(),
             #[cfg(all(feature = "mldsa", feature = "p384"))]
@@ -333,6 +367,13 @@ impl KeypairData {
             Algorithm::Ed25519 => Ed25519Keypair::decode(reader).map(Self::Ed25519),
             #[cfg(feature = "alloc")]
             Algorithm::Rsa { .. } => RsaKeypair::decode(reader).map(Self::Rsa),
+            #[cfg(feature = "mldsa-standalone")]
+            Algorithm::MlDsa44 | Algorithm::MlDsa65 | Algorithm::MlDsa87 => {
+                match MlDsaKeypair::decode(reader)? {
+                    key if key.algorithm() == algorithm => Ok(Self::MlDsa(key)),
+                    _ => Err(Error::AlgorithmUnknown),
+                }
+            }
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
             Algorithm::MlDsa44Ed25519 => {
                 MlDsa44Ed25519Keypair::decode(reader).map(Self::MlDsa44Ed25519)
@@ -368,6 +409,8 @@ impl CtEq for KeypairData {
             (Self::Encrypted(a), Self::Encrypted(b)) => a.ct_eq(b),
             #[cfg(feature = "alloc")]
             (Self::Rsa(a), Self::Rsa(b)) => a.ct_eq(b),
+            #[cfg(feature = "mldsa-standalone")]
+            (Self::MlDsa(a), Self::MlDsa(b)) => a.ct_eq(b),
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
             (Self::MlDsa44Ed25519(a), Self::MlDsa44Ed25519(b)) => a.ct_eq(b),
             #[cfg(all(feature = "mldsa", feature = "p384"))]
@@ -428,6 +471,8 @@ impl Encode for KeypairData {
             Self::Encrypted(ciphertext) => return Ok(ciphertext.len()),
             #[cfg(feature = "alloc")]
             Self::Rsa(key) => key.encoded_len()?,
+            #[cfg(feature = "mldsa-standalone")]
+            Self::MlDsa(key) => key.encoded_len()?,
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
             Self::MlDsa44Ed25519(key) => key.encoded_len()?,
             #[cfg(all(feature = "mldsa", feature = "p384"))]
@@ -458,6 +503,8 @@ impl Encode for KeypairData {
             Self::Encrypted(ciphertext) => writer.write(ciphertext)?,
             #[cfg(feature = "alloc")]
             Self::Rsa(key) => key.encode(writer)?,
+            #[cfg(feature = "mldsa-standalone")]
+            Self::MlDsa(key) => key.encode(writer)?,
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
             Self::MlDsa44Ed25519(key) => key.encode(writer)?,
             #[cfg(all(feature = "mldsa", feature = "p384"))]
@@ -488,6 +535,8 @@ impl TryFrom<&KeypairData> for public::KeyData {
             KeypairData::Encrypted(_) => return Err(Error::Encrypted),
             #[cfg(feature = "alloc")]
             KeypairData::Rsa(rsa) => public::KeyData::Rsa(rsa.into()),
+            #[cfg(feature = "mldsa-standalone")]
+            KeypairData::MlDsa(key) => public::KeyData::MlDsa(key.into()),
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
             KeypairData::MlDsa44Ed25519(mldsa) => public::KeyData::MlDsa44Ed25519(mldsa.into()),
             #[cfg(all(feature = "mldsa", feature = "p384"))]
@@ -528,6 +577,13 @@ impl From<Ed25519Keypair> for KeypairData {
 impl From<RsaKeypair> for KeypairData {
     fn from(keypair: RsaKeypair) -> KeypairData {
         Self::Rsa(keypair)
+    }
+}
+
+#[cfg(feature = "mldsa-standalone")]
+impl From<MlDsaKeypair> for KeypairData {
+    fn from(keypair: MlDsaKeypair) -> KeypairData {
+        Self::MlDsa(keypair)
     }
 }
 

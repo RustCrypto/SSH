@@ -127,6 +127,8 @@ pub use crate::{
 pub use crate::composite::{MlDsa44Ed25519Keypair, MlDsa44Ed25519PrivateKey};
 #[cfg(all(feature = "mldsa", feature = "p384"))]
 pub use crate::composite::{MlDsa87P384Keypair, MlDsa87P384PrivateKey};
+#[cfg(feature = "mldsa-standalone")]
+pub use crate::mldsa::MlDsaKeypair;
 
 #[cfg(feature = "ecdsa")]
 pub use self::ecdsa::{EcdsaKeypair, EcdsaPrivateKey};
@@ -655,6 +657,10 @@ impl PrivateKey {
             Algorithm::Rsa { .. } => {
                 KeypairData::from(RsaKeypair::random(rng, DEFAULT_RSA_KEY_SIZE)?)
             }
+            #[cfg(feature = "mldsa-standalone")]
+            Algorithm::MlDsa44 | Algorithm::MlDsa65 | Algorithm::MlDsa87 => {
+                KeypairData::from(MlDsaKeypair::random(rng, algorithm)?)
+            }
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
             Algorithm::MlDsa44Ed25519 => KeypairData::from(MlDsa44Ed25519Keypair::random(rng)?),
             #[cfg(all(feature = "mldsa", feature = "p384"))]
@@ -1033,6 +1039,15 @@ impl From<Ed25519Keypair> for PrivateKey {
 #[cfg(feature = "alloc")]
 impl From<RsaKeypair> for PrivateKey {
     fn from(keypair: RsaKeypair) -> PrivateKey {
+        KeypairData::from(keypair)
+            .try_into()
+            .expect(CONVERSION_ERROR_MSG)
+    }
+}
+
+#[cfg(feature = "mldsa-standalone")]
+impl From<MlDsaKeypair> for PrivateKey {
+    fn from(keypair: MlDsaKeypair) -> PrivateKey {
         KeypairData::from(keypair)
             .try_into()
             .expect(CONVERSION_ERROR_MSG)

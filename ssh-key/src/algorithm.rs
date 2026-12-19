@@ -52,6 +52,15 @@ const CERT_SK_ECDSA_SHA2_P256: &str = "sk-ecdsa-sha2-nistp256-cert-v01@openssh.c
 /// OpenSSH certificate for Ed25519 U2F/FIDO security key
 const CERT_SK_SSH_ED25519: &str = "sk-ssh-ed25519-cert-v01@openssh.com";
 
+// The standalone ML-DSA draft specifies public keys and signatures. For
+// certificates, use the vendor names defined by golang.org/x/crypto/ssh.
+#[cfg(feature = "mldsa-standalone")]
+const CERT_MLDSA44: &str = "ssh-mldsa-44-cert-v01@golang.org";
+#[cfg(feature = "mldsa-standalone")]
+const CERT_MLDSA65: &str = "ssh-mldsa-65-cert-v01@golang.org";
+#[cfg(feature = "mldsa-standalone")]
+const CERT_MLDSA87: &str = "ssh-mldsa-87-cert-v01@golang.org";
+
 /// OpenSSH certificate for MLDSA44-Ed25519 composite public key
 #[cfg(all(feature = "mldsa", feature = "ed25519"))]
 const CERT_MLDSA44_ED25519: &str = "ssh-mldsa44-ed25519-cert";
@@ -99,6 +108,14 @@ const SK_ECDSA_SHA2_P256: &str = "sk-ecdsa-sha2-nistp256@openssh.com";
 /// U2F/FIDO security key with Ed25519
 const SK_SSH_ED25519: &str = "sk-ssh-ed25519@openssh.com";
 
+// Standalone ML-DSA algorithms from draft-sfluhrer-ssh-mldsa-08, section 3.
+#[cfg(feature = "mldsa-standalone")]
+const SSH_MLDSA44: &str = "ssh-mldsa-44";
+#[cfg(feature = "mldsa-standalone")]
+const SSH_MLDSA65: &str = "ssh-mldsa-65";
+#[cfg(feature = "mldsa-standalone")]
+const SSH_MLDSA87: &str = "ssh-mldsa-87";
+
 /// MLDSA44-Ed25519-SHA512 composite signature algorithm
 #[cfg(all(feature = "mldsa", feature = "ed25519"))]
 const SSH_MLDSA44_ED25519: &str = "ssh-mldsa44-ed25519";
@@ -142,6 +159,18 @@ pub enum Algorithm {
     /// FIDO/U2F key with Ed25519
     SkEd25519,
 
+    /// Standalone ML-DSA-44.
+    #[cfg(feature = "mldsa-standalone")]
+    MlDsa44,
+
+    /// Standalone ML-DSA-65.
+    #[cfg(feature = "mldsa-standalone")]
+    MlDsa65,
+
+    /// Standalone ML-DSA-87.
+    #[cfg(feature = "mldsa-standalone")]
+    MlDsa87,
+
     /// MLDSA44-Ed25519-SHA512 composite signature algorithm.
     #[cfg(all(feature = "mldsa", feature = "ed25519"))]
     MlDsa44Ed25519,
@@ -167,6 +196,9 @@ impl Algorithm {
     /// - `ssh-rsa`
     /// - `sk-ecdsa-sha2-nistp256@openssh.com` (FIDO/U2F key)
     /// - `sk-ssh-ed25519@openssh.com` (FIDO/U2F key)
+    /// - `ssh-mldsa-44`
+    /// - `ssh-mldsa-65`
+    /// - `ssh-mldsa-87`
     /// - `ssh-mldsa44-ed25519`
     /// - `ssh-mldsa87-p384`
     ///
@@ -180,7 +212,7 @@ impl Algorithm {
 
     /// Decode algorithm from the given string identifier as used by the OpenSSH certificate format.
     ///
-    /// OpenSSH certificate algorithms end in `*-cert-v01@openssh.com`.
+    /// Standalone ML-DSA uses the `-cert-v01@golang.org` suffix.
     /// See [draft-ietf-sshm-cert] for more information.
     ///
     /// # Supported algorithms
@@ -192,6 +224,9 @@ impl Algorithm {
     /// - `ssh-ed25519-cert-v01@openssh.com`
     /// - `sk-ecdsa-sha2-nistp256-cert-v01@openssh.com` (FIDO/U2F key)
     /// - `sk-ssh-ed25519-cert-v01@openssh.com` (FIDO/U2F key)
+    /// - `ssh-mldsa-44-cert-v01@golang.org`
+    /// - `ssh-mldsa-65-cert-v01@golang.org`
+    /// - `ssh-mldsa-87-cert-v01@golang.org`
     /// - `ssh-mldsa44-ed25519-cert`
     /// - `ssh-mldsa87-p384-cert`
     ///
@@ -223,6 +258,12 @@ impl Algorithm {
             }),
             CERT_SK_ECDSA_SHA2_P256 => Ok(Algorithm::SkEcdsaSha2NistP256),
             CERT_SK_SSH_ED25519 => Ok(Algorithm::SkEd25519),
+            #[cfg(feature = "mldsa-standalone")]
+            CERT_MLDSA44 => Ok(Algorithm::MlDsa44),
+            #[cfg(feature = "mldsa-standalone")]
+            CERT_MLDSA65 => Ok(Algorithm::MlDsa65),
+            #[cfg(feature = "mldsa-standalone")]
+            CERT_MLDSA87 => Ok(Algorithm::MlDsa87),
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
             CERT_MLDSA44_ED25519 => Ok(Algorithm::MlDsa44Ed25519),
             #[cfg(all(feature = "mldsa", feature = "p384"))]
@@ -252,6 +293,12 @@ impl Algorithm {
             },
             Algorithm::SkEcdsaSha2NistP256 => SK_ECDSA_SHA2_P256,
             Algorithm::SkEd25519 => SK_SSH_ED25519,
+            #[cfg(feature = "mldsa-standalone")]
+            Algorithm::MlDsa44 => SSH_MLDSA44,
+            #[cfg(feature = "mldsa-standalone")]
+            Algorithm::MlDsa65 => SSH_MLDSA65,
+            #[cfg(feature = "mldsa-standalone")]
+            Algorithm::MlDsa87 => SSH_MLDSA87,
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
             Algorithm::MlDsa44Ed25519 => SSH_MLDSA44_ED25519,
             #[cfg(all(feature = "mldsa", feature = "p384"))]
@@ -264,7 +311,7 @@ impl Algorithm {
     /// Get the string identifier which corresponds to the OpenSSH certificate
     /// format.
     ///
-    /// OpenSSH certificate algorithms end in `*-cert-v01@openssh.com`.
+    /// Standalone ML-DSA uses the `-cert-v01@golang.org` suffix.
     /// See [draft-ietf-sshm-cert] for more information.
     ///
     /// [draft-ietf-sshm-cert]: https://www.ietf.org/archive/id/draft-ietf-sshm-cert-01.html
@@ -288,6 +335,12 @@ impl Algorithm {
             } => CERT_RSA_SHA2_512,
             Algorithm::SkEcdsaSha2NistP256 => CERT_SK_ECDSA_SHA2_P256,
             Algorithm::SkEd25519 => CERT_SK_SSH_ED25519,
+            #[cfg(feature = "mldsa-standalone")]
+            Algorithm::MlDsa44 => CERT_MLDSA44,
+            #[cfg(feature = "mldsa-standalone")]
+            Algorithm::MlDsa65 => CERT_MLDSA65,
+            #[cfg(feature = "mldsa-standalone")]
+            Algorithm::MlDsa87 => CERT_MLDSA87,
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
             Algorithm::MlDsa44Ed25519 => CERT_MLDSA44_ED25519,
             #[cfg(all(feature = "mldsa", feature = "p384"))]
@@ -319,6 +372,13 @@ impl Algorithm {
     #[must_use]
     pub fn is_rsa(self) -> bool {
         matches!(self, Algorithm::Rsa { .. })
+    }
+
+    /// Is the algorithm a standalone ML-DSA parameter set?
+    #[cfg(feature = "mldsa-standalone")]
+    #[must_use]
+    pub fn is_mldsa(self) -> bool {
+        matches!(self, Self::MlDsa44 | Self::MlDsa65 | Self::MlDsa87)
     }
 
     /// Is the algorithm the MLDSA44-Ed25519 composite scheme?
@@ -381,6 +441,12 @@ impl str::FromStr for Algorithm {
             SSH_RSA => Ok(Algorithm::Rsa { hash: None }),
             SK_ECDSA_SHA2_P256 => Ok(Algorithm::SkEcdsaSha2NistP256),
             SK_SSH_ED25519 => Ok(Algorithm::SkEd25519),
+            #[cfg(feature = "mldsa-standalone")]
+            SSH_MLDSA44 => Ok(Algorithm::MlDsa44),
+            #[cfg(feature = "mldsa-standalone")]
+            SSH_MLDSA65 => Ok(Algorithm::MlDsa65),
+            #[cfg(feature = "mldsa-standalone")]
+            SSH_MLDSA87 => Ok(Algorithm::MlDsa87),
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
             SSH_MLDSA44_ED25519 => Ok(Algorithm::MlDsa44Ed25519),
             #[cfg(all(feature = "mldsa", feature = "p384"))]
