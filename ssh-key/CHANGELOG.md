@@ -4,6 +4,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.7.1 (2026-12-19)
+### Added
+- Construct composite private keys from their components and access the individual
+  components of MLDSA44-Ed25519 and MLDSA87-P384 keys ([#688])
+- Support standalone ML-DSA-44, ML-DSA-65, and ML-DSA-87 keys and signatures from
+  `draft-sfluhrer-ssh-mldsa-08` with the `mldsa-standalone` feature. Key generation,
+  seed-based private key encoding, signing, and verification work without `alloc`.
+  Enable `alloc` for SSHSIG and certificates using Go's `@golang.org` names ([#699])
+
+### Changed
+- Derive `Encode` for OpenSSH KDF options and require `ssh-encoding` v0.4.2
+  ([#696], [#698])
+
+### Security
+- On Unix, `PrivateKey::write_openssh_file` restricts an existing file's permissions
+  to at most `0o600` before truncating it and writing the private key ([#687])
+- Require `p521` v0.14.1 or later when the `p521` feature is enabled. This raises
+  the minimum `ecdsa` version to v0.17.1 for P-521 signing and verification
+  ([RUSTSEC-2026-0662], [RUSTSEC-2026-0675])
+
+[#687]: https://github.com/RustCrypto/SSH/pull/687
+[#688]: https://github.com/RustCrypto/SSH/pull/688
+[#696]: https://github.com/RustCrypto/SSH/pull/696
+[#698]: https://github.com/RustCrypto/SSH/pull/698
+[#699]: https://github.com/RustCrypto/SSH/pull/699
+[RUSTSEC-2026-0662]: https://rustsec.org/advisories/RUSTSEC-2026-0662.html
+[RUSTSEC-2026-0675]: https://rustsec.org/advisories/RUSTSEC-2026-0675.html
+
 ## 0.7.0 (2026-12-04)
 ### Added
 - Decode a certificate or public key after reading its algorithm name with

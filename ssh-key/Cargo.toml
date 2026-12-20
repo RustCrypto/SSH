@@ -1,6 +1,6 @@
 [package]
 name = "ssh-key"
-version = "0.7.0"
+version = "0.7.1"
 description = """
 Pure Rust implementation of SSH key file format decoders/encoders as described
 in RFC4251/RFC4253 and OpenSSH key formats, as well as "sshsig" signatures and
@@ -40,7 +40,7 @@ hmac = { version = "0.13", optional = true }
 ml-dsa = { version = "0.1", optional = true, default-features = false, features = ["zeroize"] }
 p256 = { version = "0.14", optional = true, default-features = false, features = ["ecdsa"] }
 p384 = { version = "0.14", optional = true, default-features = false, features = ["ecdsa"] }
-p521 = { version = "0.14", optional = true, default-features = false, features = ["ecdsa"] }
+p521 = { version = "0.14.1", optional = true, default-features = false, features = ["ecdsa"] }
 rand_core = { version = "0.10", optional = true, default-features = false }
 rsa = { version = "0.10", optional = true, default-features = false, features = ["pkcs1v15"] }
 sec1 = { version = "0.8", optional = true, default-features = false, features = ["point"] }
