@@ -430,10 +430,8 @@ impl Decode for KeyData {
     fn decode(reader: &mut Decoder<impl Reader>) -> Result<Self> {
         let algorithm = Algorithm::decode(reader)?;
         #[cfg(feature = "alloc")]
-        if let Algorithm::Other(name) = &algorithm {
-            if let Ok(certificate_algorithm) = Algorithm::new_certificate(name.as_str()) {
-                return Self::decode_as_certificate(reader, certificate_algorithm);
-            }
+        if let Some(subject) = algorithm.certificate_subject() {
+            return Self::decode_as_certificate(reader, subject);
         }
         Self::decode_as(reader, algorithm)
     }
