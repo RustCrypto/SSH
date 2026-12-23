@@ -263,8 +263,9 @@ impl PrivateKey {
     pub fn from_ppk(ppk: impl AsRef<str>, passphrase: Option<String>) -> Result<Self> {
         use crate::ppk::PpkContainer;
 
-        let ppk: PpkContainer =
-            PpkContainer::new(ppk.as_ref().try_into()?, passphrase.map(Zeroizing::new))?;
+        // Guard the owned passphrase before parsing can return an error.
+        let passphrase = passphrase.map(Zeroizing::new);
+        let ppk = PpkContainer::new(ppk.as_ref().try_into()?, passphrase)?;
 
         Ok(Self {
             auth_tag: None,
