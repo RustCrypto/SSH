@@ -16,7 +16,12 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use core::str::FromStr;
+use core::{
+    cmp::Ordering,
+    hash::{Hash, Hasher},
+    ops::Range,
+    str::FromStr,
+};
 use encoding::{CheckedSum, Decode, Decoder, Encode, Reader, Writer};
 use signature::Verifier;
 
@@ -124,12 +129,8 @@ const MAX_PRINCIPALS: usize = 256;
 /// OpenSSH string serialization when used with human-readable formats like JSON and TOML.
 ///
 /// [draft-ietf-sshm-cert]: https://www.ietf.org/archive/id/draft-ietf-sshm-cert-01.html
-#[derive(Clone, Debug, Eq, Hash, PartialEq, PartialOrd, Ord)]
+#[derive(Clone, Debug)]
 pub struct Certificate {
-    /// CA-provided random bitstring of arbitrary length
-    /// (but typically 16 or 32 bytes).
-    nonce: Vec<u8>,
-
     /// Public key data.
     public_key: KeyData,
 
@@ -157,9 +158,6 @@ pub struct Certificate {
     /// Extensions.
     extensions: OptionsMap,
 
-    /// Reserved field.
-    reserved: Vec<u8>,
-
     /// Signature key of signing CA.
     signature_key: KeyData,
 
@@ -174,6 +172,26 @@ pub struct Certificate {
 
     /// Exact signed bytes, from the initial algorithm string through the signature key.
     tbs_certificate: Vec<u8>,
+
+    /// Boundaries of SSH strings in `tbs_certificate`.
+    offsets: TbsOffsets,
+}
+
+/// Positions include each string's four-byte length prefix. Critical options, extensions,
+/// and reserved are consecutive, so each end is also the start of the following field.
+/// Relative offsets remain valid when the signed bytes are moved or cloned.
+#[derive(Clone, Debug, Default)]
+struct TbsOffsets {
+    nonce: u32,
+    nonce_end: u32,
+    critical_options: u32,
+    extensions: u32,
+    reserved: u32,
+    reserved_end: u32,
+}
+
+fn offset(value: usize) -> encoding::Result<u32> {
+    u32::try_from(value).map_err(|_| encoding::Error::Length)
 }
 
 impl Certificate {
@@ -278,7 +296,7 @@ impl Certificate {
     /// signature hash infeasible.
     #[must_use]
     pub fn nonce(&self) -> &[u8] {
-        &self.nonce
+        self.section(self.offsets.nonce..self.offsets.nonce_end)
     }
 
     /// Get this certificate's public key data.
@@ -490,10 +508,49 @@ impl Certificate {
             .map_err(|_| Error::CertificateValidation)
     }
 
+    /// Borrow a string body using the positions recorded while encoding or decoding it.
+    fn section(&self, range: Range<u32>) -> &[u8] {
+        // Both positions originated as usize offsets in this immutable buffer.
+        // The enclosing SSH string always includes a complete length prefix.
+        let [start, end] = [range.start, range.end]
+            .map(|pos| usize::try_from(pos).expect("TBS position fits usize"));
+        &self.tbs_certificate[start + 4..end]
+    }
+
+    /// Preserve the original field order for comparison and hashing. In particular,
+    /// a nonce sorts by its bytes, independently of its length or position.
+    fn comparison_key(&self) -> impl Ord + Hash + '_ {
+        (
+            (
+                self.nonce(),
+                &self.public_key,
+                self.serial,
+                &self.cert_type,
+                &self.key_id,
+                &self.valid_principals,
+                self.valid_after,
+                self.valid_before,
+            ),
+            (
+                &self.critical_options,
+                &self.extensions,
+                self.section(self.offsets.reserved..self.offsets.reserved_end),
+                &self.signature_key,
+                &self.signature,
+                &self.comment,
+                &self.algorithm,
+                &self.tbs_certificate,
+            ),
+        )
+    }
+
     /// Encode the fields of a newly built certificate before signing it.
-    fn encode_tbs(&self, writer: &mut impl Writer) -> encoding::Result<()> {
+    fn encode_tbs(&mut self, nonce: &[u8]) -> encoding::Result<()> {
+        let writer = &mut self.tbs_certificate;
         self.algorithm.to_certificate_type().encode(writer)?;
-        self.nonce.encode(writer)?;
+        self.offsets.nonce = offset(writer.len())?;
+        nonce.encode(writer)?;
+        self.offsets.nonce_end = offset(writer.len())?;
         self.public_key.encode_key_data(writer)?;
         self.serial.encode(writer)?;
         self.cert_type.encode(writer)?;
@@ -501,9 +558,13 @@ impl Certificate {
         self.valid_principals.encode(writer)?;
         self.valid_after.encode(writer)?;
         self.valid_before.encode(writer)?;
+        self.offsets.critical_options = offset(writer.len())?;
         self.critical_options.encode(writer)?;
+        self.offsets.extensions = offset(writer.len())?;
         self.extensions.encode(writer)?;
-        self.reserved.encode(writer)?;
+        self.offsets.reserved = offset(writer.len())?;
+        0u32.encode(writer)?; // empty reserved string
+        self.offsets.reserved_end = offset(writer.len())?;
         self.signature_key.encode_prefixed(writer)
     }
 
@@ -534,27 +595,59 @@ impl Certificate {
             None => Algorithm::new_certificate(&String::decode(reader)?)?,
         };
 
+        // Measure the bytes consumed rather than re-encoding fields. A decoded
+        // key can have a shorter canonical encoding. With decode_as, the
+        // algorithm is already in tbs and precedes the start of source.
+        let prefix = tbs.len();
+        let position = |r: &Decoder<_>| {
+            offset([prefix, source.remaining_len() - r.remaining_len()].checked_sum()?)
+        };
+
+        let nonce = position(reader)?;
+        reader.drain_prefixed()?;
+        let nonce_end = position(reader)?;
+        let public_key = KeyData::decode_as(reader, algorithm.clone())?;
+        let serial = u64::decode(reader)?;
+        let cert_type = CertType::decode(reader)?;
+        let key_id = String::decode(reader)?;
+        let valid_principals = decode_principals(reader)?;
+        let valid_after = u64::decode(reader)?;
+        let valid_before = u64::decode(reader)?;
+
+        let critical_start = position(reader)?;
+        let critical_options = OptionsMap::decode(reader)?;
+        let extensions_start = position(reader)?;
+        let extensions = OptionsMap::decode(reader)?;
+        let reserved = position(reader)?;
+        reader.drain_prefixed()?;
+        let reserved_end = position(reader)?;
+        let signature_key = decode_signature_key(reader)?;
+
+        // The signature covers everything consumed through the signature key.
+        let len = source.remaining_len() - reader.remaining_len();
+        tbs.try_reserve_exact(len).map_err(encoding::Error::from)?;
+        tbs.resize([prefix, len].checked_sum()?, 0);
+        source.read(&mut tbs[prefix..])?;
+
         Ok(Self {
-            nonce: Vec::decode(reader)?,
-            public_key: KeyData::decode_as(reader, algorithm.clone())?,
-            serial: u64::decode(reader)?,
-            cert_type: CertType::decode(reader)?,
-            key_id: String::decode(reader)?,
-            valid_principals: decode_principals(reader)?,
-            valid_after: u64::decode(reader)?,
-            valid_before: u64::decode(reader)?,
-            critical_options: OptionsMap::decode(reader)?,
-            extensions: OptionsMap::decode(reader)?,
-            reserved: Vec::decode(reader)?,
-            signature_key: decode_signature_key(reader)?,
-            tbs_certificate: {
-                // The signature covers everything consumed through the signature key.
-                let len = source.remaining_len() - reader.remaining_len();
-                let start = tbs.len();
-                tbs.try_reserve_exact(len).map_err(encoding::Error::from)?;
-                tbs.resize(start + len, 0);
-                source.read(&mut tbs[start..])?;
-                tbs
+            public_key,
+            serial,
+            cert_type,
+            key_id,
+            valid_principals,
+            valid_after,
+            valid_before,
+            critical_options,
+            extensions,
+            signature_key,
+            tbs_certificate: tbs,
+            offsets: TbsOffsets {
+                nonce,
+                nonce_end,
+                critical_options: critical_start,
+                extensions: extensions_start,
+                reserved,
+                reserved_end,
             },
             signature: reader.read_prefixed(Signature::decode)?,
             comment: Comment::default(),
@@ -620,6 +713,32 @@ impl Encode for Certificate {
     }
 }
 
+impl Eq for Certificate {}
+
+impl PartialEq for Certificate {
+    fn eq(&self, other: &Self) -> bool {
+        self.comparison_key() == other.comparison_key()
+    }
+}
+
+impl Hash for Certificate {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.comparison_key().hash(state);
+    }
+}
+
+impl Ord for Certificate {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.comparison_key().cmp(&other.comparison_key())
+    }
+}
+
+impl PartialOrd for Certificate {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 impl FromStr for Certificate {
     type Err = Error;
 
@@ -669,5 +788,89 @@ impl Serialize for Certificate {
                 .map_err(ser::Error::custom)?
                 .serialize(serializer)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Certificate, Decode, Decoder, Encode, KeyData, Result, Vec};
+
+    const CRITICAL: &[u8] = b"\0\0\0\x01c\0\0\0\x05\0\0\0\x01x";
+    const EXTENSIONS: &[u8] = b"\0\0\0\x01e\0\0\0\0";
+
+    // Replace the nonce and all three adjacent strings. These examples exercise
+    // parsing and comparison only, so the original signature no longer verifies.
+    fn fixture(nonce: &[u8], reserved: &[u8]) -> Result<Vec<u8>> {
+        let cert =
+            Certificate::from_openssh(include_str!("../tests/examples/id_ed25519-cert.pub"))?;
+        let wire = cert.to_bytes()?;
+        let name = cert.algorithm().to_certificate_type().encoded_len()?;
+        let key = name + cert.nonce().encoded_len()?;
+        let ca = wire.len()
+            - cert.signature().encoded_len_prefixed()?
+            - cert.signature_key().encoded_len_prefixed()?;
+        assert_eq!(&wire[ca - 12..ca], &[0; 12]);
+
+        let mut bytes = wire[..name].to_vec();
+        nonce.encode(&mut bytes)?;
+        bytes.extend_from_slice(&wire[key..ca - 12]);
+        CRITICAL.encode(&mut bytes)?;
+        EXTENSIONS.encode(&mut bytes)?;
+        reserved.encode(&mut bytes)?;
+        bytes.extend_from_slice(&wire[ca..]);
+        Ok(bytes)
+    }
+
+    fn check_sections(cert: &Certificate, reserved: &[u8]) {
+        let pos = &cert.offsets;
+        assert_eq!(cert.section(pos.critical_options..pos.extensions), CRITICAL);
+        assert_eq!(cert.section(pos.extensions..pos.reserved), EXTENSIONS);
+        assert_eq!(cert.section(pos.reserved..pos.reserved_end), reserved);
+    }
+
+    #[test]
+    fn offsets_follow_the_signed_bytes() -> Result<()> {
+        let bytes = fixture(b"nonce", &[0xff])?;
+        let cert = Certificate::from_bytes(&bytes)?;
+        // KeyData consumes the algorithm before calling Certificate::decode_as.
+        let mut framed = bytes.encode_vec()?;
+        framed.push(42);
+        let mut reader = Decoder::from_bytes(&framed)?;
+        let wrapped = reader.read_prefixed(KeyData::decode)?;
+        assert_eq!(u8::decode(&mut reader)?, 42);
+        let copy = wrapped.certificate().expect("embedded certificate").clone();
+        drop(wrapped);
+        assert_eq!(cert, copy);
+        assert_eq!(copy.nonce(), b"nonce");
+        assert_eq!(copy.to_bytes()?, bytes);
+        check_sections(&copy, &[0xff]);
+        Ok(())
+    }
+
+    #[test]
+    fn order_by_contents_before_length() -> Result<()> {
+        let cert = |n: &[u8], r: &[u8]| Certificate::from_bytes(&fixture(n, r)?);
+        assert!(cert(b"aa", b"")? < cert(b"b", b"")?);
+        assert!(cert(b"", b"aa")? < cert(b"", b"b")?);
+        Ok(())
+    }
+
+    #[cfg(feature = "ed25519")]
+    #[test]
+    fn builder_records_the_same_offsets() -> Result<()> {
+        let key = crate::PrivateKey::from_openssh(include_str!("../tests/examples/id_ed25519"))?;
+        let mut builder = super::Builder::new(b"n".as_slice(), key.public_key(), 0, 1)?;
+        builder
+            .valid_principal("alice")?
+            .critical_option("c", "x")?
+            .extension("e", "")?;
+        let built = builder.sign(&key)?;
+        let decoded = Certificate::from_openssh(&built.to_openssh()?)?;
+        assert_eq!(built, decoded);
+        for cert in [&built, &decoded] {
+            assert_eq!(cert.nonce(), b"n");
+            check_sections(cert, &[]);
+        }
+        Ok(())
     }
 }
