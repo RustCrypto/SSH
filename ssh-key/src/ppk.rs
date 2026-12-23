@@ -140,19 +140,19 @@ impl Cipher {
                 ))
             }
             Kdf::PpkV2 => {
-                let mut hashes = Zeroizing::new({
-                    let mut hash = Sha1::default();
-                    hash.update([0, 0, 0, 0]);
+                // PuTTY manual, Appendix C.5.1. PPK v2 prefixes the passphrase
+                // with a big-endian counter. Keep the two 20-byte SHA-1 outputs
+                // in one fixed buffer so growing it cannot leave an old copy.
+                let mut hashes = Zeroizing::new([0u8; 40]);
+                for (counter, block) in (0u32..).zip(hashes.chunks_exact_mut(20)) {
+                    let mut hash = Sha1::new();
+                    hash.update(counter.to_be_bytes());
                     hash.update(password.as_bytes());
-                    hash.finalize().to_vec()
-                });
-                hashes.extend_from_slice(&{
-                    let mut hash = Sha1::default();
-                    hash.update([0, 0, 0, 1]);
-                    hash.update(password.as_bytes());
-                    hash.finalize()
-                });
+                    block.copy_from_slice(&hash.finalize());
+                }
 
+                // AES-256 takes all 20 bytes of the first digest and the
+                // first 12 of the second. PPK v2 specifies an all-zero IV.
                 #[allow(clippy::unwrap_used)] // known size
                 let aes_key = hashes[..32].try_into().unwrap();
                 let iv = [0; 16];
@@ -333,7 +333,11 @@ impl TryFrom<&str> for PpkWrapper {
             if key.ends_with("-Lines") {
                 let n_lines: usize = value.parse().map_err(PpkParseError::InvalidInteger)?;
 
-                let mut content = Zeroizing::new(Vec::new());
+                // Unencrypted private lines already contain secret material.
+                // Size the buffer from the actual input before copying any of
+                // it. The lines are disjoint slices of the original string.
+                let len = lines.clone().take(n_lines).map(str::len).sum();
+                let mut content = Zeroizing::new(Vec::with_capacity(len));
                 for _ in 0..n_lines {
                     let line = lines.next().ok_or(PpkParseError::Eof)?;
                     content.extend_from_slice(line.as_bytes());
@@ -344,7 +348,11 @@ impl TryFrom<&str> for PpkWrapper {
 
                 match key {
                     "Public-Lines" => public_key = Some(decoded.to_vec()),
-                    "Private-Lines" => private_key = Some(Zeroizing::new(decoded.to_vec())),
+                    "Private-Lines" => {
+                        let len = decoded.len();
+                        content.truncate(len);
+                        private_key = Some(content);
+                    }
                     _ => return Err(PpkParseError::UnknownKey),
                 }
             } else {
@@ -516,7 +524,6 @@ fn decode_private_key_as(
         #[cfg(feature = "ed25519")]
         (Algorithm::Ed25519, KeyData::Ed25519(pk)) => {
             use crate::private::{Ed25519Keypair, Ed25519PrivateKey};
-            use zeroize::Zeroizing;
 
             let mut buf = Zeroizing::new([0u8; Ed25519PrivateKey::BYTE_SIZE]);
             reader.read_prefixed(|reader| reader.read(buf.as_mut()))?;
@@ -581,6 +588,22 @@ mod tests {
     use super::*;
     #[cfg(feature = "ed25519")]
     use crate::private::Ed25519PrivateKey;
+
+    #[test]
+    fn ppk_import_errors() {
+        use crate::PrivateKey;
+
+        // Exercise errors before decryption and after the MAC input has
+        // been assembled. Neither path should produce a private key.
+        let import = |text: &str| PrivateKey::from_ppk(text, Some("wrong".into()));
+        assert_eq!(import("invalid"), Err(PpkParseError::Header.into()));
+        for encoded in [
+            include_str!("../tests/examples/id_rsa_3072_enc.ppk2"),
+            include_str!("../tests/examples/id_ed25519_enc.ppk"),
+        ] {
+            assert_eq!(import(encoded), Err(PpkParseError::IncorrectMac.into()));
+        }
+    }
 
     #[test]
     fn argon2_params_boundaries() {
