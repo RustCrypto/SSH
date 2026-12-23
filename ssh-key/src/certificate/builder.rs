@@ -337,8 +337,7 @@ impl Builder {
             public_key: self.public_key,
             serial: self.serial.unwrap_or_default(),
             cert_type: self.cert_type.unwrap_or_default(),
-            key_id: self.key_id.unwrap_or_default(),
-            valid_principals,
+            principal_count: valid_principals.len(),
             valid_after: self.valid_after,
             valid_before: self.valid_before,
             comment: self.comment.unwrap_or_default(),
@@ -346,7 +345,13 @@ impl Builder {
             signature: Signature::placeholder(),
         };
 
-        cert.encode_tbs(&self.nonce, &self.critical_options, &self.extensions)?;
+        cert.encode_tbs(
+            &self.nonce,
+            self.key_id.as_deref().unwrap_or_default(),
+            &valid_principals,
+            &self.critical_options,
+            &self.extensions,
+        )?;
         // Entries already guarantees UTF-8 names, strict ordering, and unique
         // keys. Apply the same size bound as the slice decoder before signing.
         encoding::Decoder::from_bytes(&cert.tbs_certificate)?;

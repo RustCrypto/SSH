@@ -159,7 +159,7 @@ fn authorize_pty(
 
     cert.validate_at(now, issuers)?;
     if !cert.cert_type().is_user()
-        || !cert.valid_principals().iter().any(|p| p == user)
+        || !cert.valid_principals().contains(user)
         || !cert.critical_options().is_empty()
         || !cert.extensions().get("permit-pty").is_some_and(OptionData::is_flag)
     {
@@ -176,6 +176,16 @@ can miss other restrictions. See [the certificate format, sections 2.2
 and 2.4](https://www.ietf.org/archive/id/draft-ietf-sshm-cert-01.html#section-2.2).
 
 ### Migrating from 0.7
+
+`Certificate::key_id()` still returns `&str`. The ID and principal names now
+borrow the signed bytes. `valid_principals()` returns `Principals<'_>` in place
+of `&[String]`. Iteration yields `&str`, and `get(i)` scans from the beginning.
+`len()` and `is_empty()` still take constant time.
+
+Use `names.contains(user)` for an explicitly listed user, or `names == [user]`
+to require exactly one name. Both checks return false for an empty list.
+If your policy accepts unrestricted certificates, handle `names.is_empty()`
+explicitly after checking the role.
 
 The `OptionsMap` text representation has been removed. The two getter names
 are unchanged. `is_empty()` still checks the complete section in constant

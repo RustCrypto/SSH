@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 0.8.0-pre (unreleased)
 ### Changed
+- Borrow the key ID and principal names from the signed bytes.
+  `Certificate::valid_principals` returns `Principals<'_>` in place of
+  `&[String]`. Iteration yields `&str`, and indexed lookup with `get` is linear.
 - `Certificate::critical_options` and `Certificate::extensions` now return
   `Options<'_>` borrowing the signed bytes. Both sections preserve binary
   payloads and distinguish flags from nested empty strings ([#651]).

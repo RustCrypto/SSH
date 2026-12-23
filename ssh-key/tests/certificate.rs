@@ -67,9 +67,10 @@ const PAST_TIMESTAMP: u64 = 1500000000;
 #[cfg(feature = "ed25519")]
 const EXPIRED_TIMESTAMP: u64 = 2500000000;
 
-// Both views borrow directly from their certificate.
+// All views borrow directly from their certificate.
 const _: () = {
-    use ssh_key::certificate::Options;
+    use ssh_key::certificate::{Options, Principals};
+    let _: fn(&Certificate) -> Principals<'_> = Certificate::valid_principals;
     let _: fn(&Certificate) -> Options<'_> = Certificate::critical_options;
     let _: fn(&Certificate) -> Options<'_> = Certificate::extensions;
 };
@@ -105,7 +106,9 @@ fn valid_principals_limit() {
         if count <= 256 {
             let cert = result.unwrap();
             assert_eq!(cert.valid_principals().len(), count);
-            assert!(cert.valid_principals().iter().all(String::is_empty));
+            assert!(cert.valid_principals().iter().all(str::is_empty));
+            assert_eq!(cert.valid_principals().contains(""), count > 0);
+            assert!(!cert.valid_principals().contains("alice"));
             reader.finish(()).unwrap();
         } else {
             assert_eq!(result, Err(Field::ValidPrincipals.invalid_error()));
@@ -323,7 +326,7 @@ fn decode_ed25519_openssh() {
 
     assert_eq!("user@example.com", cert.comment());
     assert_eq!(cert.valid_principals().len(), 1);
-    assert_eq!(cert.valid_principals()[0], "host.example.com");
+    assert_eq!(cert.valid_principals().get(0), Some("host.example.com"));
 }
 
 #[test]
