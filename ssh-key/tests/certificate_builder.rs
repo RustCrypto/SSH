@@ -123,7 +123,7 @@ fn ed25519_sign_and_verify() {
     assert_eq!(cert.cert_type(), certificate::CertType::User);
     assert_eq!(cert.key_id(), KEY_ID);
     assert_eq!(cert.valid_principals().len(), 1);
-    assert_eq!(cert.valid_principals()[0], PRINCIPAL);
+    assert_eq!(cert.valid_principals().get(0), Some(PRINCIPAL));
     assert_eq!(cert.valid_after(), ISSUED_AT);
     assert_eq!(cert.valid_before(), EXPIRES_AT);
     for (section, expected) in [
@@ -192,6 +192,35 @@ fn generated_keys_sign_certificates() {
             .validate_at(VALID_AT, &[ca.fingerprint(Default::default())])
             .unwrap();
     }
+}
+
+#[cfg(feature = "ed25519")]
+#[test]
+fn compare_principals_as_strings() -> ssh_key::Result<()> {
+    use core::hash::BuildHasher;
+    use std::hash::RandomState;
+
+    let key = PrivateKey::from_openssh(include_str!("examples/id_ed25519"))?;
+    let issue = |name: &str| {
+        let mut builder = certificate::Builder::new(b"n".as_slice(), key.public_key(), 0, 1)?;
+        builder.valid_principal("first")?.valid_principal(name)?;
+        builder.sign(&key)
+    };
+
+    // Length-first ordering would put "b" before "aa".
+    let a = issue("aa")?;
+    let b = issue("b")?;
+    assert!(a < b);
+    assert!(a.valid_principals() < b.valid_principals());
+
+    let owned = [String::from("first"), String::from("aa")];
+    let state = RandomState::new();
+    assert_eq!(
+        state.hash_one(a.valid_principals()),
+        state.hash_one(owned.as_slice())
+    );
+    assert_eq!(a.valid_principals(), owned);
+    Ok(())
 }
 
 #[cfg(feature = "ed25519")]

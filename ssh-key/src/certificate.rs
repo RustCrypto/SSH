@@ -4,6 +4,7 @@ mod builder;
 mod cert_type;
 mod field;
 pub mod options;
+pub mod principals;
 mod unix_time;
 
 pub use self::{
@@ -11,6 +12,7 @@ pub use self::{
     cert_type::CertType,
     field::Field,
     options::{OptionData, Options},
+    principals::Principals,
 };
 
 use crate::{
@@ -25,7 +27,7 @@ use core::{
     cmp::Ordering,
     hash::{Hash, Hasher},
     ops::Range,
-    str::FromStr,
+    str::{self, FromStr},
 };
 use encoding::{CheckedSum, Decode, Decoder, Encode, Reader, Writer};
 use signature::Verifier;
@@ -52,6 +54,7 @@ const MAX_PRINCIPALS: usize = 256;
 ///
 /// The signed portion is retained verbatim when decoding and reused for signature verification
 /// and encoding. Certificates created with [`Builder`] retain the exact bytes passed to the signer.
+/// The nonce, key ID, and principal names borrow that same buffer.
 ///
 /// [`Self::critical_options`] and [`Self::extensions`] borrow all
 /// signed names and payloads. Parsing checks framing and strictly increasing
@@ -110,7 +113,7 @@ const MAX_PRINCIPALS: usize = 256;
 /// // An empty principal list permits any principal of this role.
 /// let principals = certificate.valid_principals();
 /// if !certificate.cert_type().is_user()
-///     || (!principals.is_empty() && !principals.iter().any(|p| p == "alice"))
+///     || (!principals.is_empty() && !principals.contains("alice"))
 ///     || !certificate.critical_options().is_empty()
 /// {
 ///     return Err(ssh_key::Error::CertificateValidation);
@@ -148,11 +151,8 @@ pub struct Certificate {
     /// Certificate type.
     cert_type: CertType,
 
-    /// Key ID.
-    key_id: String,
-
-    /// Valid principals.
-    valid_principals: Vec<String>,
+    /// Number of strings in the signed principals field, including empty names.
+    principal_count: usize,
 
     /// Valid after.
     valid_after: u64,
@@ -179,13 +179,16 @@ pub struct Certificate {
     offsets: TbsOffsets,
 }
 
-/// Positions include each string's four-byte length prefix. Critical options, extensions,
-/// and reserved are consecutive, so each end is also the start of the following field.
+/// Positions include each string's four-byte length prefix. Adjacent strings share
+/// a boundary, e.g. the end of the key ID is the start of the principals field.
 /// Relative offsets remain valid when the signed bytes are moved or cloned.
 #[derive(Clone, Debug, Default)]
 struct TbsOffsets {
     nonce: u32,
     nonce_end: u32,
+    key_id: u32,
+    principals: u32,
+    principals_end: u32,
     critical_options: u32,
     extensions: u32,
     reserved: u32,
@@ -329,9 +332,16 @@ impl Certificate {
     ///
     /// The intention is that the contents of this field are used to identify
     /// the identity principal in log messages.
+    ///
+    /// Borrows the signed bytes and checks UTF-8 on each call.
     #[must_use]
+    #[allow(
+        clippy::missing_panics_doc,
+        reason = "the decoder checks UTF-8 and the builder accepts only strings"
+    )]
     pub fn key_id(&self) -> &str {
-        &self.key_id
+        str::from_utf8(self.section(self.offsets.key_id..self.offsets.principals))
+            .expect("validated certificate key ID")
     }
 
     /// List of 0 to 256 principals for which this certificate is valid.
@@ -341,9 +351,13 @@ impl Certificate {
     ///
     /// As a special case, a zero-length "valid principals" field means the
     /// certificate is valid for any principal of the specified type.
+    /// [`Principals::contains`] only checks explicitly listed names.
     #[must_use]
-    pub fn valid_principals(&self) -> &[String] {
-        &self.valid_principals
+    pub fn valid_principals(&self) -> Principals<'_> {
+        Principals::validated(
+            self.section(self.offsets.principals..self.offsets.principals_end),
+            self.principal_count,
+        )
     }
 
     /// Valid after (Unix time), i.e. certificate issuance time.
@@ -530,8 +544,8 @@ impl Certificate {
                 &self.public_key,
                 self.serial,
                 &self.cert_type,
-                &self.key_id,
-                &self.valid_principals,
+                self.key_id(),
+                self.valid_principals(),
                 self.valid_after,
                 self.valid_before,
             ),
@@ -552,6 +566,8 @@ impl Certificate {
     fn encode_tbs(
         &mut self,
         nonce: &[u8],
+        key_id: &str,
+        principals: &[String],
         critical: &builder::Entries,
         extensions: &builder::Entries,
     ) -> encoding::Result<()> {
@@ -563,8 +579,11 @@ impl Certificate {
         self.public_key.encode_key_data(writer)?;
         self.serial.encode(writer)?;
         self.cert_type.encode(writer)?;
-        self.key_id.encode(writer)?;
-        self.valid_principals.encode(writer)?;
+        self.offsets.key_id = offset(writer.len())?;
+        key_id.encode(writer)?;
+        self.offsets.principals = offset(writer.len())?;
+        principals.encode(writer)?;
+        self.offsets.principals_end = offset(writer.len())?;
         self.valid_after.encode(writer)?;
         self.valid_before.encode(writer)?;
         self.offsets.critical_options = offset(writer.len())?;
@@ -618,8 +637,11 @@ impl Certificate {
         let public_key = KeyData::decode_as(reader, algorithm.clone())?;
         let serial = u64::decode(reader)?;
         let cert_type = CertType::decode(reader)?;
-        let key_id = String::decode(reader)?;
-        let valid_principals = decode_principals(reader)?;
+        let key_id = position(reader)?;
+        reader.drain_prefixed()?;
+        let principals = position(reader)?;
+        let principal_count = count_principals(reader)?;
+        let principals_end = position(reader)?;
         let valid_after = u64::decode(reader)?;
         let valid_before = u64::decode(reader)?;
 
@@ -642,8 +664,7 @@ impl Certificate {
             public_key,
             serial,
             cert_type,
-            key_id,
-            valid_principals,
+            principal_count,
             valid_after,
             valid_before,
             signature_key,
@@ -651,6 +672,9 @@ impl Certificate {
             offsets: TbsOffsets {
                 nonce,
                 nonce_end,
+                key_id,
+                principals,
+                principals_end,
                 critical_options: critical_start,
                 extensions: extensions_start,
                 reserved,
@@ -660,31 +684,36 @@ impl Certificate {
             comment: Comment::default(),
             algorithm,
         };
-        // Validate the two sections once before allowing infallible iteration.
-        // Both borrow the retained signed bytes. Payloads remain opaque until
-        // the application interprets them according to the option name.
+        // The streaming pass checked lengths and bounded the number of names.
+        // Check UTF-8 directly in the signed bytes before exposing infallible
+        // accessors. Each principal has its own binary length prefix.
         let pos = &cert.offsets;
+        str::from_utf8(cert.section(pos.key_id..pos.principals))?;
+        let mut names = Decoder::from_bytes(cert.section(pos.principals..pos.principals_end))?;
+        for _ in 0..principal_count {
+            names.read_string_ref()?;
+        }
+        names.finish(())?;
+
+        // Option names are text, but their payloads remain opaque.
         Options::from_bytes(cert.section(pos.critical_options..pos.extensions))?;
         Options::from_bytes(cert.section(pos.extensions..pos.reserved))?;
         Ok(cert)
     }
 }
 
-/// Enforces `MAX_PRINCIPALS`.
-fn decode_principals(reader: &mut Decoder<impl Reader>) -> Result<Vec<String>> {
+/// Stop before reading the first excess name, even when all names are empty.
+fn count_principals(reader: &mut Decoder<impl Reader>) -> Result<usize> {
     reader.read_prefixed(|reader| {
-        let mut principals = Vec::new();
-
+        let mut count = 0;
         while !reader.is_finished() {
-            if principals.len() >= MAX_PRINCIPALS {
+            if count == MAX_PRINCIPALS {
                 return Err(Field::ValidPrincipals.invalid_error());
             }
-
-            principals.try_reserve(1).map_err(encoding::Error::from)?;
-            principals.push(String::decode(reader)?);
+            reader.drain_prefixed()?;
+            count += 1;
         }
-
-        Ok(principals)
+        Ok(count)
     })
 }
 
@@ -856,8 +885,36 @@ mod tests {
         drop(wrapped);
         assert_eq!(cert, copy);
         assert_eq!(copy.nonce(), b"nonce");
+        assert_eq!(copy.key_id(), "ed25519");
+        assert_eq!(copy.valid_principals(), ["host.example.com"]);
         assert_eq!(copy.to_bytes()?, bytes);
         check_sections(&copy, &[0xff]);
+        Ok(())
+    }
+
+    #[test]
+    fn reject_invalid_certificate_text() -> Result<()> {
+        let cert =
+            Certificate::from_openssh(include_str!("../tests/examples/id_ed25519-cert.pub"))?;
+        let pos = &cert.offsets;
+        // The key ID has one length prefix. The first principal has two,
+        // one for the list and one for the name itself.
+        for index in [pos.key_id + 4, pos.principals + 8] {
+            let mut wire = cert.to_bytes()?;
+            wire[usize::try_from(index).expect("fixture offset")] = 0xff;
+            assert_eq!(
+                Certificate::from_bytes(&wire),
+                Err(encoding::Error::CharacterEncoding.into())
+            );
+        }
+
+        // The first name must fit inside the outer string.
+        let mut wire = cert.to_bytes()?;
+        wire[usize::try_from(pos.principals + 4).expect("fixture offset")] = 1;
+        assert_eq!(
+            Certificate::from_bytes(&wire),
+            Err(encoding::Error::Length.into())
+        );
         Ok(())
     }
 
@@ -875,6 +932,10 @@ mod tests {
         let key = crate::PrivateKey::from_openssh(include_str!("../tests/examples/id_ed25519"))?;
         let mut builder = super::Builder::new(b"n".as_slice(), key.public_key(), 0, 1)?;
         builder
+            .key_id("id")?
+            .valid_principal("bob")?
+            .valid_principal("")?
+            .valid_principal("alice")?
             .valid_principal("alice")?
             .critical_option_data("c", "x".encode_vec()?)?
             .extension_data("e", [])?;
@@ -883,6 +944,24 @@ mod tests {
         assert_eq!(built, decoded);
         for cert in [&built, &decoded] {
             assert_eq!(cert.nonce(), b"n");
+            assert_eq!(cert.key_id(), "id");
+            let names = cert.valid_principals();
+            assert_eq!(names, ["bob", "", "alice", "alice"]);
+            assert_ne!(names, ["bob"]);
+            assert!(names.contains("bob"));
+            assert!(!names.contains("Bob"));
+            assert_eq!(names.get(4), None);
+            let mut iter = names.into_iter();
+            assert_eq!(iter.next(), Some("bob"));
+            assert_eq!(iter.len(), 3);
+            assert!(iter.eq(["", "alice", "alice"]));
+
+            // Both paths must return slices of the certificate's own buffer.
+            let signed = cert.tbs_certificate.as_ptr_range();
+            assert!(signed.contains(&cert.key_id().as_ptr()));
+            for name in names {
+                assert!(signed.contains(&name.as_ptr()));
+            }
             check_sections(cert, &[]);
         }
         Ok(())
