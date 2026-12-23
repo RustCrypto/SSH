@@ -275,6 +275,27 @@ impl Algorithm {
         }
     }
 
+    /// Read the first field of a certificate before its signed bytes are available.
+    /// A 64-byte custom algorithm name can grow by the length of `-cert-v01`.
+    #[cfg(feature = "alloc")]
+    pub(crate) fn decode_certificate(
+        reader: &mut encoding::Decoder<impl encoding::Reader>,
+    ) -> Result<Self> {
+        let mut buf = [0; name::MAX_CERT_STR_LEN];
+        Self::new_certificate(reader.read_string(&mut buf)?)
+    }
+
+    /// Recover the subject algorithm when a public key label names a certificate.
+    /// Ordinary key labels already have their own variants. Only `Other` can
+    /// contain a certificate label after decoding an `Algorithm`.
+    #[cfg(feature = "alloc")]
+    pub(crate) fn certificate_subject(&self) -> Option<Self> {
+        match self {
+            Self::Other(name) => Self::new_certificate(name.as_str()).ok(),
+            _ => None,
+        }
+    }
+
     /// Get the string identifier which corresponds to this algorithm.
     #[must_use]
     pub fn as_str(&self) -> &str {

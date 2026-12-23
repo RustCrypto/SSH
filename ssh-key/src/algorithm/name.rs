@@ -14,7 +14,7 @@ const MAX_ALGORITHM_NAME_LEN: usize = 64;
 /// The maximum length of the certificate string identifier is [`MAX_ALGORITHM_NAME_LEN`] +
 /// `"-cert-v01".len()` (the certificate identifier is obtained by inserting `"-cert-v01"` in the
 /// algorithm name).
-const MAX_CERT_STR_LEN: usize = MAX_ALGORITHM_NAME_LEN + CERT_STR_SUFFIX.len();
+pub(super) const MAX_CERT_STR_LEN: usize = MAX_ALGORITHM_NAME_LEN + CERT_STR_SUFFIX.len();
 
 /// A string representing an additional algorithm name in the `name@domainname` format (see
 /// [RFC4251 § 6]).

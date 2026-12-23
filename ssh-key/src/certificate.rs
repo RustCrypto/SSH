@@ -219,7 +219,7 @@ impl Certificate {
         let mut cert = Certificate::decode(&mut reader)?;
 
         // Verify that the algorithm in the Base64-encoded data matches the text
-        if encapsulation.algorithm_id != cert.algorithm.to_certificate_type() {
+        if encapsulation.algorithm_id != cert.algorithm_id()? {
             return Err(Error::AlgorithmUnknown);
         }
 
@@ -243,7 +243,7 @@ impl Certificate {
     /// # Errors
     /// Returns [`Error::Encoding`] in the event of an encoding error.
     pub fn to_openssh(&self) -> Result<String> {
-        SshFormat::encode_string(&self.algorithm.to_certificate_type(), self, self.comment())
+        SshFormat::encode_string(self.algorithm_id()?, self, self.comment())
     }
 
     /// Serialize OpenSSH certificate as raw bytes.
@@ -526,6 +526,12 @@ impl Certificate {
             .map_err(|_| Error::CertificateValidation)
     }
 
+    /// The first SSH string ends at the nonce. Use the exact signed identifier,
+    /// including any RSA hash selection, for the OpenSSH text representation.
+    fn algorithm_id(&self) -> Result<&str> {
+        Ok(str::from_utf8(self.section(0..self.offsets.nonce))?)
+    }
+
     /// Borrow a string body using the positions recorded while encoding or decoding it.
     fn section(&self, range: Range<u32>) -> &[u8] {
         // Both positions originated as usize offsets in this immutable buffer.
@@ -620,7 +626,7 @@ impl Certificate {
                 algorithm.to_certificate_type().encode(&mut tbs)?;
                 algorithm
             }
-            None => Algorithm::new_certificate(&String::decode(reader)?)?,
+            None => Algorithm::decode_certificate(reader)?,
         };
 
         // Measure the bytes consumed rather than re-encoding fields. A decoded
@@ -725,7 +731,7 @@ fn decode_signature_key(reader: &mut Decoder<impl Reader>) -> Result<KeyData> {
     reader.read_prefixed(|reader| {
         let algorithm = Algorithm::decode(reader)?;
 
-        if Algorithm::new_certificate(algorithm.as_str()).is_ok() {
+        if algorithm.certificate_subject().is_some() {
             return Err(Field::SignatureKey.invalid_error());
         }
 
@@ -889,6 +895,60 @@ mod tests {
         assert_eq!(copy.valid_principals(), ["host.example.com"]);
         assert_eq!(copy.to_bytes()?, bytes);
         check_sections(&copy, &[0xff]);
+        Ok(())
+    }
+
+    #[test]
+    fn certificate_algorithm_length() -> Result<()> {
+        let cert =
+            Certificate::from_openssh(include_str!("../tests/examples/id_ed25519-cert.pub"))?;
+        let wire = cert.to_bytes()?;
+        let body = &wire[cert.algorithm_id()?.encoded_len()?..];
+
+        // Custom keys and Ed25519 both encode the subject key as one SSH string.
+        // Replace only the identifier to exercise parsing and re-encoding.
+        let domain = "@example.com";
+        let name = "x".repeat(64 - domain.len());
+        let id = format!("{name}-cert-v01{domain}");
+        let mut bytes = id.encode_vec()?;
+        bytes.extend_from_slice(body);
+        let parsed = Certificate::from_bytes(&bytes)?;
+        assert_eq!(parsed.algorithm_id()?, id);
+        assert_eq!(parsed.algorithm().as_str(), format!("{name}{domain}"));
+        assert_eq!(Certificate::from_openssh(&parsed.to_openssh()?)?, parsed);
+
+        let mut oversized = format!("x{id}").encode_vec()?;
+        oversized.extend_from_slice(body);
+        assert_eq!(
+            Certificate::from_bytes(&oversized),
+            Err(encoding::Error::Length.into())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn reject_mismatched_openssh_algorithm() {
+        let original = include_str!("../tests/examples/id_ed25519-cert.pub");
+        let changed = original.replacen("ssh-ed25519-", "ssh-rsa-", 1);
+        assert_eq!(
+            Certificate::from_openssh(&changed),
+            Err(crate::Error::AlgorithmUnknown)
+        );
+    }
+
+    #[test]
+    fn reject_certificate_as_ca_before_reading_key_data() -> Result<()> {
+        for id in [
+            "ssh-ed25519-cert-v01@openssh.com",
+            "custom-cert-v01@example.com",
+        ] {
+            let field = id.encode_vec()?.encode_vec()?;
+            let mut reader = Decoder::from_bytes(&field)?;
+            assert_eq!(
+                super::decode_signature_key(&mut reader),
+                Err(super::Field::SignatureKey.invalid_error())
+            );
+        }
         Ok(())
     }
 

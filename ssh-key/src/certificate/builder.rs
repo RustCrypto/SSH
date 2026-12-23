@@ -1,7 +1,7 @@
 //! OpenSSH certificate builder.
 
 use super::{CertType, Certificate, Field, MAX_PRINCIPALS, TbsOffsets};
-use crate::{Algorithm, Comment, Result, Signature, SigningKey, public};
+use crate::{Comment, Result, Signature, SigningKey, public};
 use alloc::{
     collections::{BTreeMap, btree_map::Entry},
     string::String,
@@ -325,7 +325,7 @@ impl Builder {
         let signature_key = signing_key.public_key();
 
         if signature_key.is_certificate()
-            || Algorithm::new_certificate(signature_key.algorithm().as_str()).is_ok()
+            || signature_key.algorithm().certificate_subject().is_some()
         {
             return Err(Field::SignatureKey.invalid_error());
         }
