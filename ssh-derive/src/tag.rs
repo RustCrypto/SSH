@@ -76,8 +76,14 @@ impl<'a> StringTags<'a> {
                     Fields::Unit => (),
                     Fields::Unnamed(fields) if fields.unnamed.len() == 2 => {
                         for field in &fields.unnamed {
-                            if FieldAttributes::try_from(field)?.length_prefixed {
-                                abort!(field, "`other` fields are already length-prefixed");
+                            match FieldAttributes::try_from(field)? {
+                                FieldAttributes::Plain => (),
+                                FieldAttributes::LengthPrefixed => {
+                                    abort!(field, "`other` fields are already length-prefixed");
+                                }
+                                FieldAttributes::Skip => {
+                                    abort!(field, "cannot skip `other` fields")
+                                }
                             }
                         }
                     }

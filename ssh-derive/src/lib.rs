@@ -33,6 +33,14 @@ use syn::{DeriveInput, parse_macro_input};
 /// `ssh_encoding::Error`. The chosen type must implement `From<ssh_encoding::Error>`
 /// and `From` for each field's decoding error.
 ///
+/// Use `#[ssh(skip)]` on a field to initialize it with `Default::default()`
+/// without consuming any input.
+///
+/// Use `#[ssh(try_new = Self::new)]` on a struct to call a fallible constructor
+/// with the non-skipped fields in declaration order. The constructor initializes
+/// skipped fields itself and returns `Result<Self, E>`. The decoding error type
+/// must implement `From<E>`.
+///
 /// Use `#[ssh(tag = "string")]` on an enum and `#[ssh(tag = "...")]` on
 /// each variant to dispatch on an SSH string. Unknown tags are rejected
 /// unless a length-prefixed body and an explicit `#[ssh(other)]` are used.
@@ -51,6 +59,8 @@ pub fn derive_decode(input: TokenStream) -> TokenStream {
 ///
 /// Use `#[ssh(crate = path)]` on the type to select the path to `ssh-encoding`.
 /// The default is `::ssh_encoding`.
+///
+/// Use `#[ssh(skip)]` on a field to omit it from both `encoded_len` and `encode`.
 ///
 /// Use `#[ssh(tag = "string")]` on an enum and `#[ssh(tag = "...")]` on
 /// each variant to write an SSH string before its fields. Add
@@ -119,6 +129,11 @@ mod tests {
                 "#[ssh(other)] B(String, #[ssh(length_prefixed)] Vec<u8>)",
                 "already length-prefixed",
             ),
+            (
+                framed,
+                "#[ssh(other)] B(#[ssh(skip)] String, Vec<u8>)",
+                "cannot skip",
+            ),
         ] {
             let source = format!(
                 r#"{attrs} #[ssh(tag = "string")] enum Message {{ #[ssh(tag = "a")] A, {variant} }}"#
@@ -126,6 +141,37 @@ mod tests {
             for derive in [encode::try_derive_encode, decode::try_derive_decode] {
                 let input = syn::parse_str(&source).expect("valid enum");
                 let err = derive(input).expect_err("invalid tag configuration");
+                assert!(err.to_string().contains(message), "{err}");
+            }
+        }
+    }
+
+    #[test]
+    fn reject_invalid_field_and_constructor_attributes() {
+        for (source, message) in [
+            ("struct S(#[ssh(skip, skip)] u8);", "duplicate `skip`"),
+            (
+                "struct S(#[ssh(skip, length_prefixed)] u8);",
+                "cannot combine",
+            ),
+            (
+                "struct S(#[ssh(length_prefixed)] #[ssh(skip)] u8);",
+                "cannot combine",
+            ),
+            ("#[ssh(skip)] struct S;", "unknown attribute"),
+            ("struct S(#[ssh(try_new = f)] u8);", "unknown attribute"),
+            (
+                "#[ssh(try_new = f, try_new = g)] struct S;",
+                "duplicate `try_new`",
+            ),
+            (
+                "#[repr(u8)] #[ssh(try_new = f)] enum E { A = 1 }",
+                "requires a struct",
+            ),
+        ] {
+            for derive in [encode::try_derive_encode, decode::try_derive_decode] {
+                let input = syn::parse_str(source).expect("valid item");
+                let err = derive(input).expect_err("invalid attributes");
                 assert!(err.to_string().contains(message), "{err}");
             }
         }
