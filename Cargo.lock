@@ -921,7 +921,7 @@ dependencies = [
 
 [[package]]
 name = "ssh-key"
-version = "0.7.1"
+version = "0.8.0-pre"
 dependencies = [
  "argon2",
  "bcrypt-pbkdf",
@@ -953,7 +953,7 @@ dependencies = [
 
 [[package]]
 name = "ssh-protocol"
-version = "0.4.0"
+version = "0.8.0-pre"
 dependencies = [
  "chacha20",
  "curve25519-dalek",

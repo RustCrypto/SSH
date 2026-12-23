@@ -123,6 +123,95 @@ Heapless builds store the public key and signature bytes inline. ML-DSA also
 uses stack space for its working buffers. Certificates and `SshSig` require
 the `alloc` feature.
 
+## Certificate options and extensions
+
+`Certificate::critical_options()` and `Certificate::extensions()` return
+borrowed `certificate::Options<'_>` views. Each entry contains its signed
+name and an `OptionData<'_>` payload. Both views borrow the certificate's
+signed bytes. They retain unknown names, opaque values, and the distinction
+between a flag and an encoded empty string.
+
+> [!WARNING]
+> A certificate with an unknown critical option can pass `validate()` and
+> `validate_at()`. Those methods verify the signature, trusted issuer, and
+> validity interval. The application must check the role and principal,
+> recognize every critical option, and enforce each restriction. Reject the
+> certificate if any of those checks fail.
+
+Both examples compile with the default features. To verify signatures,
+also enable the issuer's signature algorithm, e.g. `ed25519`. The `#[cfg]`
+attributes refer to features of `ssh-key`. Omit those attributes when
+copying the functions into your application.
+
+This application requires an explicit user principal, supports no critical
+options, and grants a PTY only for an actual `permit-pty` flag. It ignores
+unrelated extensions.
+
+```rust
+#[cfg(all(feature = "alloc", feature = "sha2"))]
+fn authorize_pty(
+    cert: &ssh_key::Certificate,
+    issuers: &[ssh_key::Fingerprint],
+    now: u64,
+    user: &str,
+) -> ssh_key::Result<()> {
+    use ssh_key::{Error, certificate::OptionData};
+
+    cert.validate_at(now, issuers)?;
+    if !cert.cert_type().is_user()
+        || !cert.valid_principals().iter().any(|p| p == user)
+        || !cert.critical_options().is_empty()
+        || !cert.extensions().get("permit-pty").is_some_and(OptionData::is_flag)
+    {
+        return Err(Error::CertificateValidation);
+    }
+    Ok(())
+}
+```
+
+If you support critical options, iterate over the entire section. Decode
+each payload according to its name and reject any unknown name, malformed
+value, or restriction you cannot enforce. Looking up a few known names
+can miss other restrictions. See [the certificate format, sections 2.2
+and 2.4](https://www.ietf.org/archive/id/draft-ietf-sshm-cert-01.html#section-2.2).
+
+### Migrating from 0.7
+
+The `OptionsMap` text representation has been removed. The two getter names
+are unchanged. `is_empty()` still checks the complete section in constant
+time. Lookup scans the signed entries in lexical order without allocating.
+For multiple checks, iterate once with `for (name, data) in cert.extensions()`.
+
+| Operation | 0.8 API |
+| --- | --- |
+| Check a flag | `options.get(name).is_some_and(OptionData::is_flag)` |
+| Read an optional UTF-8 string | `options.get(name).map(OptionData::decode_string).transpose()?` |
+| Decode a structured payload | `data.decode_value::<T>()?` for `T: Decode` |
+| Read exact bytes | `data.as_bytes()` or `&options[name]` for a known name |
+| Copy an entry into a builder | `builder.extension_data(name, data)?` |
+
+Indexing panics for a missing name. Prefer `get` for optional entries.
+Both typed decoders require complete consumption, so trailing bytes
+produce an error.
+
+The old `Builder::critical_option` and `Builder::extension` setters encoded
+nonempty text as a nested SSH string and empty text as a flag. The new
+setters take the exact payload, excluding the outer length. Encode a string
+explicitly, even if it is empty.
+
+```rust
+#[cfg(feature = "alloc")]
+fn populate(builder: &mut ssh_key::certificate::Builder) -> ssh_key::Result<()> {
+    use ssh_key::encoding::Encode;
+
+    builder.critical_option_data("force-command", "uptime".encode_vec()?)?;
+    builder.extension_data("permit-pty", [])?; // zero bytes
+    builder.extension_data("empty@example.com", "".encode_vec()?)?; // four zero bytes
+    builder.extension_data("opaque@example.com", [0xff, 0, 7])?;
+    Ok(())
+}
+```
+
 ## License
 
 Licensed under either of:

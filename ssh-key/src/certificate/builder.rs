@@ -1,9 +1,14 @@
 //! OpenSSH certificate builder.
 
-use super::{CertType, Certificate, Field, MAX_PRINCIPALS, OptionsMap, TbsOffsets};
+use super::{CertType, Certificate, Field, MAX_PRINCIPALS, TbsOffsets};
 use crate::{Algorithm, Comment, Result, Signature, SigningKey, public};
-use alloc::{string::String, vec::Vec};
+use alloc::{
+    collections::{BTreeMap, btree_map::Entry},
+    string::String,
+    vec::Vec,
+};
 use core::fmt::{self, Debug, Formatter};
+use encoding::Encode;
 
 #[cfg(feature = "rand_core")]
 use rand_core::CryptoRng;
@@ -84,8 +89,8 @@ pub struct Builder {
     valid_principals: Option<Vec<String>>,
     valid_after: u64,
     valid_before: u64,
-    critical_options: OptionsMap,
-    extensions: OptionsMap,
+    critical_options: Entries,
+    extensions: Entries,
     comment: Option<Comment>,
 }
 
@@ -119,8 +124,8 @@ impl Builder {
             valid_principals: None,
             valid_after,
             valid_before,
-            critical_options: OptionsMap::new(),
-            extensions: OptionsMap::new(),
+            critical_options: Entries::default(),
+            extensions: Entries::default(),
             comment: None,
         })
     }
@@ -242,48 +247,48 @@ impl Builder {
         Ok(self)
     }
 
-    /// Add a critical option to this certificate.
+    /// Add a critical option with its exact payload, excluding the outer length.
+    /// Use an empty slice for a flag or [`Encode::encode_vec`] for a structured value.
     ///
-    /// Critical options must be recognized or the certificate must be rejected.
+    /// The option name determines the payload format. The builder accepts
+    /// arbitrary bytes. Relying parties must understand and enforce every
+    /// critical option before accepting the certificate.
     ///
     /// # Errors
-    /// Returns [`Error::CertificateFieldInvalid`] if `name` is already configured as a critical
-    /// option.
-    pub fn critical_option(
+    /// Returns [`Error::CertificateFieldInvalid`] for duplicate names in this section.
+    pub fn critical_option_data(
         &mut self,
         name: impl Into<String>,
-        data: impl Into<String>,
+        data: impl Into<Vec<u8>>,
     ) -> Result<&mut Self> {
-        let name = name.into();
-        let data = data.into();
-
-        if self.critical_options.contains_key(&name) {
-            return Err(Field::CriticalOptions.invalid_error());
-        }
-
-        self.critical_options.insert(name, data);
+        self.critical_options
+            .insert(name.into(), data.into(), Field::CriticalOptions)?;
         Ok(self)
     }
 
-    /// Add an extension to this certificate.
+    /// Add an extension with its exact payload, excluding the outer length.
+    /// Use an empty slice for a flag or [`Encode::encode_vec`] for a structured value.
     ///
-    /// Extensions can be unrecognized without impacting the certificate.
+    /// ```
+    /// # fn add_extensions(builder: &mut ssh_key::certificate::Builder) -> ssh_key::Result<()> {
+    /// use ssh_key::encoding::Encode;
+    ///
+    /// builder.extension_data("permit-pty", [])?;
+    /// builder.extension_data("empty@example.com", "".encode_vec()?)?;
+    /// builder.extension_data("opaque@example.com", [0xff, 0, 7])?;
+    /// # Ok(())
+    /// # }
+    /// ```
     ///
     /// # Errors
-    /// Returns [`Error::CertificateFieldInvalid`] if `name` is already configured as an extension.
-    pub fn extension(
+    /// Returns [`Error::CertificateFieldInvalid`] for duplicate names in this section.
+    pub fn extension_data(
         &mut self,
         name: impl Into<String>,
-        data: impl Into<String>,
+        data: impl Into<Vec<u8>>,
     ) -> Result<&mut Self> {
-        let name = name.into();
-        let data = data.into();
-
-        if self.extensions.contains_key(&name) {
-            return Err(Field::Extensions.invalid_error());
-        }
-
-        self.extensions.insert(name, data);
+        self.extensions
+            .insert(name.into(), data.into(), Field::Extensions)?;
         Ok(self)
     }
 
@@ -336,14 +341,15 @@ impl Builder {
             valid_principals,
             valid_after: self.valid_after,
             valid_before: self.valid_before,
-            critical_options: self.critical_options,
-            extensions: self.extensions,
             comment: self.comment.unwrap_or_default(),
             signature_key,
             signature: Signature::placeholder(),
         };
 
-        cert.encode_tbs(&self.nonce)?;
+        cert.encode_tbs(&self.nonce, &self.critical_options, &self.extensions)?;
+        // Entries already guarantees UTF-8 names, strict ordering, and unique
+        // keys. Apply the same size bound as the slice decoder before signing.
+        encoding::Decoder::from_bytes(&cert.tbs_certificate)?;
         cert.signature = signing_key.try_sign(&cert.tbs_certificate)?;
 
         #[cfg(all(debug_assertions, feature = "sha2"))]
@@ -356,6 +362,38 @@ impl Builder {
         cert.verify_signature()?;
 
         Ok(cert)
+    }
+}
+
+/// Only the builder owns option payloads. The finished certificate borrows
+/// them from its signed bytes. Sorted iteration enforces the wire order.
+#[derive(Default)]
+pub(super) struct Entries(BTreeMap<String, Vec<u8>>);
+
+impl Entries {
+    fn insert(&mut self, name: String, data: Vec<u8>, field: Field) -> Result<()> {
+        match self.0.entry(name) {
+            Entry::Vacant(slot) => {
+                slot.insert(data);
+                Ok(())
+            }
+            Entry::Occupied(_) => Err(field.invalid_error()),
+        }
+    }
+
+    pub(super) fn encode(&self, writer: &mut Vec<u8>) -> encoding::Result<()> {
+        // Reserve the enclosing SSH length and fill it after writing the
+        // entries. Each name and each value supplies its own length prefix.
+        let start = writer.len();
+        0u32.encode(writer)?;
+        let body = writer.len();
+        for (name, data) in &self.0 {
+            name.encode(writer)?;
+            data.encode(writer)?;
+        }
+        let len = u32::try_from(writer.len() - body).map_err(|_| encoding::Error::Length)?;
+        writer[start..body].copy_from_slice(&len.to_be_bytes());
+        Ok(())
     }
 }
 

@@ -67,14 +67,11 @@ const PAST_TIMESTAMP: u64 = 1500000000;
 #[cfg(feature = "ed25519")]
 const EXPIRED_TIMESTAMP: u64 = 2500000000;
 
-// Existing callers can borrow both maps for the lifetime of the certificate.
-// Keep these signatures alongside the borrowed option data API (see #651).
-#[allow(deprecated, reason = "check compatibility with the original 0.7 API")]
+// Both views borrow directly from their certificate.
 const _: () = {
-    use ssh_key::certificate::OptionsMap;
-
-    let _: fn(&Certificate) -> &OptionsMap = Certificate::critical_options;
-    let _: fn(&Certificate) -> &OptionsMap = Certificate::extensions;
+    use ssh_key::certificate::Options;
+    let _: fn(&Certificate) -> Options<'_> = Certificate::critical_options;
+    let _: fn(&Certificate) -> Options<'_> = Certificate::extensions;
 };
 
 #[test]
@@ -162,14 +159,14 @@ fn preserve_original_tbs_encoding() {
     let data_start = tbs.len() - reader.remaining_len();
     assert_eq!(u32::decode(&mut reader).unwrap(), 0);
 
-    // OptionsMap decoding treats an empty nested string like an empty outer string.
+    // Change only the first extension from a flag to an encoded empty string.
     let mut nested_empty_string = tbs[..data_start].to_vec();
     nested_empty_string.extend_from_slice(&hex!("00000004 00000000"));
     nested_empty_string.extend_from_slice(&tbs[data_start + 4..]);
     nested_empty_string[extensions_start..extensions_start + 4]
         .copy_from_slice(&(extensions_len + 4).to_be_bytes());
 
-    let mut variants = vec![padded_exponent, nested_empty_string];
+    let mut variants = vec![(padded_exponent, false), (nested_empty_string, true)];
     // These accepted identifiers must survive even though RsaPublicKey's algorithm has no hash.
     for hash in [HashAlg::Sha256, HashAlg::Sha512] {
         let mut bytes = Algorithm::Rsa { hash: Some(hash) }
@@ -177,15 +174,23 @@ fn preserve_original_tbs_encoding() {
             .encode_vec()
             .unwrap();
         bytes.extend_from_slice(&tbs[algorithm_end..]);
-        variants.push(bytes);
+        variants.push((bytes, false));
     }
 
-    for tbs in variants {
+    for (tbs, changed_extension) in variants {
         let mut encoded = tbs.clone();
         original.signature().encode_prefixed(&mut encoded).unwrap();
         let changed = Certificate::from_bytes(&encoded).unwrap();
         assert_eq!(changed.public_key(), original.public_key());
-        assert_eq!(changed.extensions(), original.extensions());
+        // The padding and algorithm variants leave the extension bytes intact.
+        if changed_extension {
+            let (_, data) = changed.extensions().iter().next().unwrap();
+            assert!(!data.is_flag());
+            assert_eq!(data.decode_string().unwrap(), "");
+            assert_ne!(changed.extensions(), original.extensions());
+        } else {
+            assert_eq!(changed.extensions(), original.extensions());
+        }
         assert_eq!(
             changed.verify_signature(),
             Err(Error::CertificateValidation)
@@ -328,9 +333,13 @@ fn decode_ed25519_openssh_with_crit_options() {
 
     assert_eq!(Algorithm::Ed25519, cert.public_key().algorithm());
 
-    assert_eq!(cert.critical_options().len(), 1);
+    assert_eq!(cert.critical_options().iter().count(), 1);
     assert_eq!(
-        cert.critical_options().get("hello@example.com").unwrap(),
+        cert.critical_options()
+            .get("hello@example.com")
+            .unwrap()
+            .decode_string()
+            .unwrap(),
         "foobar"
     );
 

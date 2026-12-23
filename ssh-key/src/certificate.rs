@@ -3,10 +3,15 @@
 mod builder;
 mod cert_type;
 mod field;
-mod options_map;
+pub mod options;
 mod unix_time;
 
-pub use self::{builder::Builder, cert_type::CertType, field::Field, options_map::OptionsMap};
+pub use self::{
+    builder::Builder,
+    cert_type::CertType,
+    field::Field,
+    options::{OptionData, Options},
+};
 
 use crate::{
     Algorithm, Comment, Error, Result, Signature,
@@ -48,18 +53,17 @@ const MAX_PRINCIPALS: usize = 256;
 /// The signed portion is retained verbatim when decoding and reused for signature verification
 /// and encoding. Certificates created with [`Builder`] retain the exact bytes passed to the signer.
 ///
+/// [`Self::critical_options`] and [`Self::extensions`] borrow all
+/// signed names and payloads. Parsing checks framing and strictly increasing
+/// names. Each option defines its own payload format.
+///
 /// <div class="warning">
-/// <b>Security Warning</b>
 ///
-/// Certificates must be validated before they can be trusted!
+/// **A valid signature alone does not authorize a certificate.** An application
+/// must reject any critical option it cannot recognize, decode, and enforce.
+/// Even an unknown binary option can express a mandatory restriction.
+/// See [Certificate Validation](#certificate-validation) below.
 ///
-/// The [`Certificate`] type does not automatically perform validation checks and supports parsing
-/// certificates which may potentially be invalid.
-///
-/// Just because a [`Certificate`] parses successfully does not mean that it can be trusted.
-///
-/// See "Certificate Validation" documentation below for more information on  how to properly
-/// validate certificates.
 /// </div>
 ///
 /// # Certificate Validation
@@ -70,7 +74,8 @@ const MAX_PRINCIPALS: usize = 256;
 /// - Signature over the certificate verifies successfully
 /// - Current time is within the certificate's validity window
 /// - Certificate authorizes the expected principal
-/// - All critical extensions to the certificate are recognized and validate successfully.
+/// - Certificate type matches the intended role (user or host)
+/// - All critical options are recognized, valid, and enforced.
 ///
 /// The [`Certificate::validate`] and [`Certificate::validate_at`] methods can be used to validate a
 /// certificate.
@@ -101,12 +106,15 @@ const MAX_PRINCIPALS: usize = 256;
 /// // current system clock time is within the certificate's validity window
 /// certificate.validate(&ca_fingerprints)?;
 ///
-/// // Check that the certificate includes the expected principal name
-/// // (i.e. username or hostname)
-/// // if !certificate.principals().contains(expected_principal) { return Err(...) }
-///
-/// // Check that all of the critical extensions are recognized
-/// // if !certificate.critical_options.iter().all(|critical| ...) { return Err(...) }
+/// // This example expects a user certificate and supports no critical options.
+/// // An empty principal list permits any principal of this role.
+/// let principals = certificate.valid_principals();
+/// if !certificate.cert_type().is_user()
+///     || (!principals.is_empty() && !principals.iter().any(|p| p == "alice"))
+///     || !certificate.critical_options().is_empty()
+/// {
+///     return Err(ssh_key::Error::CertificateValidation);
+/// }
 ///
 /// // If we've made it this far, the certificate can be trusted
 /// Ok(())
@@ -151,12 +159,6 @@ pub struct Certificate {
 
     /// Valid before.
     valid_before: u64,
-
-    /// Critical options.
-    critical_options: OptionsMap,
-
-    /// Extensions.
-    extensions: OptionsMap,
 
     /// Signature key of signing CA.
     signature_key: KeyData,
@@ -376,27 +378,29 @@ impl Certificate {
         UnixTime::try_from(self.valid_before).ok().map(Into::into)
     }
 
-    /// The critical options section of the certificate specifies zero or more
-    /// options on the certificate's validity.
+    /// Borrow every signed critical option, including unknown names and binary payloads.
     ///
-    /// Each named option may only appear once in a certificate.
+    /// <div class="warning">
     ///
-    /// All options are "critical"; if an implementation does not recognize an
-    /// option, then the validating party should refuse to accept the
-    /// certificate.
+    /// **Check the entire section.** If the application supports no critical
+    /// options, require `cert.critical_options().is_empty()`. Otherwise,
+    /// iterate through every entry and reject unsupported names, malformed
+    /// payloads, and restrictions the application cannot enforce. Checking
+    /// for a few known names with [`Options::get`] can miss other restrictions.
+    ///
+    /// </div>
+    ///
+    /// See [section 2.4 of the certificate specification](https://www.ietf.org/archive/id/draft-ietf-sshm-cert-01.html#section-2.4).
     #[must_use]
-    pub fn critical_options(&self) -> &OptionsMap {
-        &self.critical_options
+    pub fn critical_options(&self) -> Options<'_> {
+        Options::validated(self.section(self.offsets.critical_options..self.offsets.extensions))
     }
 
-    /// The extensions section of the certificate specifies zero or more
-    /// non-critical certificate extensions.
-    ///
-    /// If an implementation does not recognise an extension, then it should
-    /// ignore it.
+    /// Borrow every signed extension, including opaque payloads. Use this view
+    /// for presence checks and to distinguish flags from encoded empty strings.
     #[must_use]
-    pub fn extensions(&self) -> &OptionsMap {
-        &self.extensions
+    pub fn extensions(&self) -> Options<'_> {
+        Options::validated(self.section(self.offsets.extensions..self.offsets.reserved))
     }
 
     /// Signature key of signing CA.
@@ -446,15 +450,15 @@ impl Certificate {
     /// <div class="warning">
     /// <b>Security Warning: Some Assembly Required</b>
     ///
-    /// This method does not perform the full set of validation checks needed to determine if a
-    /// certificate is to be trusted.
+    /// This method does not interpret any critical options. A certificate
+    /// containing an unknown binary restriction can pass these checks.
     ///
     /// If this method succeeds, the following properties still need to be checked to ensure the
     /// certificate is valid:
     ///
-    /// - `valid_principals` is empty or contains the expected principal.
-    /// - `critical_options` is empty or contains *only* options which are recognized, and that the
-    ///   recognized options are all valid.
+    /// - [`Self::cert_type`] matches the intended role (user or host).
+    /// - [`Self::valid_principals`] is empty or contains the expected principal.
+    /// - Every entry in [`Self::critical_options`] is recognized, valid, and enforced.
     /// </div>
     ///
     /// # Errors
@@ -517,8 +521,8 @@ impl Certificate {
         &self.tbs_certificate[start + 4..end]
     }
 
-    /// Preserve the original field order for comparison and hashing. In particular,
-    /// a nonce sorts by its bytes, independently of its length or position.
+    /// Compare and hash option sections by their exact wire bytes. In particular,
+    /// a flag and a nested empty string remain distinct.
     fn comparison_key(&self) -> impl Ord + Hash + '_ {
         (
             (
@@ -532,8 +536,8 @@ impl Certificate {
                 self.valid_before,
             ),
             (
-                &self.critical_options,
-                &self.extensions,
+                self.critical_options().as_bytes(),
+                self.extensions().as_bytes(),
                 self.section(self.offsets.reserved..self.offsets.reserved_end),
                 &self.signature_key,
                 &self.signature,
@@ -545,7 +549,12 @@ impl Certificate {
     }
 
     /// Encode the fields of a newly built certificate before signing it.
-    fn encode_tbs(&mut self, nonce: &[u8]) -> encoding::Result<()> {
+    fn encode_tbs(
+        &mut self,
+        nonce: &[u8],
+        critical: &builder::Entries,
+        extensions: &builder::Entries,
+    ) -> encoding::Result<()> {
         let writer = &mut self.tbs_certificate;
         self.algorithm.to_certificate_type().encode(writer)?;
         self.offsets.nonce = offset(writer.len())?;
@@ -559,9 +568,9 @@ impl Certificate {
         self.valid_after.encode(writer)?;
         self.valid_before.encode(writer)?;
         self.offsets.critical_options = offset(writer.len())?;
-        self.critical_options.encode(writer)?;
+        critical.encode(writer)?;
         self.offsets.extensions = offset(writer.len())?;
-        self.extensions.encode(writer)?;
+        extensions.encode(writer)?;
         self.offsets.reserved = offset(writer.len())?;
         0u32.encode(writer)?; // empty reserved string
         self.offsets.reserved_end = offset(writer.len())?;
@@ -615,9 +624,9 @@ impl Certificate {
         let valid_before = u64::decode(reader)?;
 
         let critical_start = position(reader)?;
-        let critical_options = OptionsMap::decode(reader)?;
+        reader.drain_prefixed()?;
         let extensions_start = position(reader)?;
-        let extensions = OptionsMap::decode(reader)?;
+        reader.drain_prefixed()?;
         let reserved = position(reader)?;
         reader.drain_prefixed()?;
         let reserved_end = position(reader)?;
@@ -629,7 +638,7 @@ impl Certificate {
         tbs.resize([prefix, len].checked_sum()?, 0);
         source.read(&mut tbs[prefix..])?;
 
-        Ok(Self {
+        let cert = Self {
             public_key,
             serial,
             cert_type,
@@ -637,8 +646,6 @@ impl Certificate {
             valid_principals,
             valid_after,
             valid_before,
-            critical_options,
-            extensions,
             signature_key,
             tbs_certificate: tbs,
             offsets: TbsOffsets {
@@ -652,7 +659,14 @@ impl Certificate {
             signature: reader.read_prefixed(Signature::decode)?,
             comment: Comment::default(),
             algorithm,
-        })
+        };
+        // Validate the two sections once before allowing infallible iteration.
+        // Both borrow the retained signed bytes. Payloads remain opaque until
+        // the application interprets them according to the option name.
+        let pos = &cert.offsets;
+        Options::from_bytes(cert.section(pos.critical_options..pos.extensions))?;
+        Options::from_bytes(cert.section(pos.extensions..pos.reserved))?;
+        Ok(cert)
     }
 }
 
@@ -862,8 +876,8 @@ mod tests {
         let mut builder = super::Builder::new(b"n".as_slice(), key.public_key(), 0, 1)?;
         builder
             .valid_principal("alice")?
-            .critical_option("c", "x")?
-            .extension("e", "")?;
+            .critical_option_data("c", "x".encode_vec()?)?
+            .extension_data("e", [])?;
         let built = builder.sign(&key)?;
         let decoded = Certificate::from_openssh(&built.to_openssh()?)?;
         assert_eq!(built, decoded);

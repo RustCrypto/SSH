@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.0-pre (unreleased)
+### Changed
+- `Certificate::critical_options` and `Certificate::extensions` now return
+  `Options<'_>` borrowing the signed bytes. Both sections preserve binary
+  payloads and distinguish flags from nested empty strings ([#651]).
+- Accept opaque critical payloads when parsing and signing certificates.
+  Applications must reject critical options they cannot recognize and enforce,
+  including after successful `validate` or `validate_at` calls.
+- Borrow the nonce and reserved bytes from the retained signed data.
+  Require `ssh-encoding` v0.4.3.
+
+### Removed
+- Replace `certificate::OptionsMap` with `Options<'_>` and `OptionData<'_>`.
+  Lookup is linear. Iterate once to check multiple entries.
+- Replace `Builder::critical_option` and `Builder::extension` with
+  `critical_option_data` and `extension_data`. Pass `[]` for a flag or
+  `text.encode_vec()?` for an SSH string. See the [migration guide](README.md#migrating-from-07).
+
+[#651]: https://github.com/RustCrypto/SSH/issues/651
+
 ## 0.7.1 (2026-12-19)
 ### Added
 - Construct composite private keys from their components and access the individual
