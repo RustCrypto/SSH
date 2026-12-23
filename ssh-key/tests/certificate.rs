@@ -67,6 +67,16 @@ const PAST_TIMESTAMP: u64 = 1500000000;
 #[cfg(feature = "ed25519")]
 const EXPIRED_TIMESTAMP: u64 = 2500000000;
 
+// Existing callers can borrow both maps for the lifetime of the certificate.
+// Keep these signatures alongside the borrowed option data API (see #651).
+#[allow(deprecated, reason = "check compatibility with the original 0.7 API")]
+const _: () = {
+    use ssh_key::certificate::OptionsMap;
+
+    let _: fn(&Certificate) -> &OptionsMap = Certificate::critical_options;
+    let _: fn(&Certificate) -> &OptionsMap = Certificate::extensions;
+};
+
 #[test]
 fn valid_principals_limit() {
     let original = Certificate::from_openssh(ED25519_CERT_EXAMPLE)
