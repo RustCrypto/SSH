@@ -1,6 +1,6 @@
 [package]
 name = "ssh-key"
-version = "0.7.1"
+version = "0.8.0-pre"
 description = """
 Pure Rust implementation of SSH key file format decoders/encoders as described
 in RFC4251/RFC4253 and OpenSSH key formats, as well as "sshsig" signatures and
@@ -19,7 +19,7 @@ rust-version = "1.87"
 
 [dependencies.encoding]
 package = "ssh-encoding"
-version = "0.4.2"
+version = "0.4.3"
 features = ["base64", "derive", "digest", "pem", "ctutils", "zeroize"]
 
 [dependencies]

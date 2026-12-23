@@ -30,6 +30,7 @@ fn byte_sequence(bytes: &[u8]) -> Vec<Token> {
 fn public_keys_and_certificates() {
     check_key::<PublicKey>(PUBLIC_KEY.trim_end());
     check_key::<Certificate>(include_str!("examples/id_ed25519-cert.pub").trim_end());
+    check_key::<Certificate>(include_str!("examples/id_ed25519-options-cert.pub").trim_end());
 }
 
 fn check_key<T>(line: &'static str)

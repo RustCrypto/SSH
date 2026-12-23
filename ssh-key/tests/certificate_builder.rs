@@ -40,11 +40,13 @@ const PRNG_SEED: [u8; 32] = [42; 32];
 #[cfg(feature = "ed25519")]
 #[test]
 fn ed25519_sign_and_verify() {
+    use ssh_key::encoding::Encode;
+
     const SERIAL: u64 = 42;
     const KEY_ID: &str = "example";
     const PRINCIPAL: &str = "nobody";
-    const CRITICAL_EXTENSION_1: (&str, &str) = ("critical name 1", "critical data 2");
-    const CRITICAL_EXTENSION_2: (&str, &str) = ("critical name 2", "critical data 2");
+    const CRITICAL_OPTION_1: (&str, &str) = ("critical name 1", "critical data 1");
+    const CRITICAL_OPTION_2: (&str, &str) = ("critical name 2", "critical data 2");
     const EXTENSION_1: (&str, &str) = ("extension name 1", "extension data 1");
     const EXTENSION_2: (&str, &str) = ("extension name 2", "extension data 2");
     const COMMENT: &str = "user@example.com";
@@ -66,16 +68,22 @@ fn ed25519_sign_and_verify() {
     cert_builder.key_id(KEY_ID).unwrap();
     cert_builder.valid_principal(PRINCIPAL).unwrap();
     cert_builder
-        .critical_option(CRITICAL_EXTENSION_1.0, CRITICAL_EXTENSION_1.1)
+        .critical_option_data(
+            CRITICAL_OPTION_1.0,
+            CRITICAL_OPTION_1.1.encode_vec().unwrap(),
+        )
         .unwrap();
     cert_builder
-        .critical_option(CRITICAL_EXTENSION_2.0, CRITICAL_EXTENSION_2.1)
+        .critical_option_data(
+            CRITICAL_OPTION_2.0,
+            CRITICAL_OPTION_2.1.encode_vec().unwrap(),
+        )
         .unwrap();
     cert_builder
-        .extension(EXTENSION_1.0, EXTENSION_1.1)
+        .extension_data(EXTENSION_1.0, EXTENSION_1.1.encode_vec().unwrap())
         .unwrap();
     cert_builder
-        .extension(EXTENSION_2.0, EXTENSION_2.1)
+        .extension_data(EXTENSION_2.0, EXTENSION_2.1.encode_vec().unwrap())
         .unwrap();
     cert_builder.comment(COMMENT).unwrap();
 
@@ -85,13 +93,13 @@ fn ed25519_sign_and_verify() {
         (cert_builder.key_id("replacement").unwrap_err(), "key id"),
         (
             cert_builder
-                .critical_option(CRITICAL_EXTENSION_1.0, "replacement")
+                .critical_option_data(CRITICAL_OPTION_1.0, "replacement".encode_vec().unwrap())
                 .unwrap_err(),
             "critical options",
         ),
         (
             cert_builder
-                .extension(EXTENSION_1.0, "replacement")
+                .extension_data(EXTENSION_1.0, "replacement".encode_vec().unwrap())
                 .unwrap_err(),
             "extensions",
         ),
@@ -118,15 +126,19 @@ fn ed25519_sign_and_verify() {
     assert_eq!(cert.valid_principals()[0], PRINCIPAL);
     assert_eq!(cert.valid_after(), ISSUED_AT);
     assert_eq!(cert.valid_before(), EXPIRES_AT);
-    assert_eq!(cert.critical_options().len(), 2);
-    assert_eq!(
-        cert.critical_options().get(CRITICAL_EXTENSION_1.0).unwrap(),
-        CRITICAL_EXTENSION_1.1
-    );
-    assert_eq!(cert.extensions().get(EXTENSION_2.0).unwrap(), EXTENSION_2.1);
-    assert_eq!(cert.extensions().len(), 2);
-    assert_eq!(cert.extensions().get(EXTENSION_1.0).unwrap(), EXTENSION_1.1);
-    assert_eq!(cert.extensions().get(EXTENSION_2.0).unwrap(), EXTENSION_2.1);
+    for (section, expected) in [
+        (
+            cert.critical_options(),
+            [CRITICAL_OPTION_1, CRITICAL_OPTION_2],
+        ),
+        (cert.extensions(), [EXTENSION_1, EXTENSION_2]),
+    ] {
+        assert_eq!(section.iter().count(), expected.len());
+        for (name, text) in expected {
+            let data = section.get(name).unwrap();
+            assert_eq!(data.decode_string().unwrap(), text);
+        }
+    }
     assert_eq!(cert.signature_key(), ca_key.public_key().key_data());
     assert_eq!(cert.comment(), COMMENT);
 
