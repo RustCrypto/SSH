@@ -1,6 +1,6 @@
 //! OpenSSH certificate builder.
 
-use super::{CertType, Certificate, Field, MAX_PRINCIPALS, OptionsMap};
+use super::{CertType, Certificate, Field, MAX_PRINCIPALS, OptionsMap, TbsOffsets};
 use crate::{Algorithm, Comment, Result, Signature, SigningKey, public};
 use alloc::{string::String, vec::Vec};
 use core::fmt::{self, Debug, Formatter};
@@ -328,7 +328,7 @@ impl Builder {
         let mut cert = Certificate {
             algorithm: self.public_key.algorithm(),
             tbs_certificate: Vec::new(),
-            nonce: self.nonce,
+            offsets: TbsOffsets::default(),
             public_key: self.public_key,
             serial: self.serial.unwrap_or_default(),
             cert_type: self.cert_type.unwrap_or_default(),
@@ -338,16 +338,13 @@ impl Builder {
             valid_before: self.valid_before,
             critical_options: self.critical_options,
             extensions: self.extensions,
-            reserved: Vec::new(),
             comment: self.comment.unwrap_or_default(),
             signature_key,
             signature: Signature::placeholder(),
         };
 
-        let mut tbs_cert = Vec::new();
-        cert.encode_tbs(&mut tbs_cert)?;
-        cert.signature = signing_key.try_sign(&tbs_cert)?;
-        cert.tbs_certificate = tbs_cert;
+        cert.encode_tbs(&self.nonce)?;
+        cert.signature = signing_key.try_sign(&cert.tbs_certificate)?;
 
         #[cfg(all(debug_assertions, feature = "sha2"))]
         cert.validate_at(
