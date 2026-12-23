@@ -32,6 +32,11 @@ handles nested bounds, complete consumption, and failure state. Nested callbacks
 the same decoder type and store enclosing bounds on the call stack without allocation.
 `Decode` implementations accept `&mut Decoder<impl Reader>`.
 
+With binary input, `read_slice`, `read_string_bytes_ref`, and `read_string_ref`
+borrow directly from the original byte slice. The result remains valid while
+the decoder advances. For streaming input, use `read`, `read_string_bytes`,
+and `read_string` with a caller-provided buffer instead.
+
 Use `Decoder::from_base64` for contiguous Base64 text or `Decoder::from_pem` for a
 PEM document. Both accept borrowed strings or bytes and decode the body incrementally.
 The corresponding `base64` and `pem` features also provide the `Base64Decoder<'a>`

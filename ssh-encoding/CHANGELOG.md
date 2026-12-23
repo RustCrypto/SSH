@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.4.3 (unreleased)
+### Added
+- Borrow bytes, binary SSH strings, and UTF-8 SSH strings directly from
+  slice-backed decoders with `read_slice`, `read_string_bytes_ref`, and
+  `read_string_ref`. These methods work without `alloc`.
+
+### Changed
+- Drain unused fields in bounded chunks while respecting nested scopes.
+
 ## 0.4.2 (2026-12-16)
 ### Added
 - With the `derive` feature, use `#[ssh(tag = "string")]` to derive `Encode` and `Decode`

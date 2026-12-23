@@ -68,6 +68,90 @@ fn pem_decoder_reads_label_and_wrapped_body() {
 }
 
 #[test]
+fn borrowed_fields_outlive_the_decoder() {
+    let input = hex!("01 00000002 c3a9 00000003 00ff00 00000000 02");
+    let mut decoder = Decoder::from_bytes(&input).unwrap();
+    assert_eq!(u8::decode(&mut decoder), Ok(1));
+    let text = decoder.read_string_ref().unwrap();
+    let binary = decoder.read_string_bytes_ref().unwrap();
+    assert_eq!(decoder.read_string_ref(), Ok(""));
+    let last = decoder.read_slice(1).unwrap();
+    assert_eq!(decoder.read_slice(0), Ok(&[][..]));
+    decoder.finish(()).unwrap();
+
+    assert_eq!(text, "\u{e9}");
+    assert!(core::ptr::eq(text.as_bytes(), &raw const input[5..7]));
+    assert!(core::ptr::eq(binary, &raw const input[11..14]));
+    assert!(core::ptr::eq(last, &raw const input[18..]));
+}
+
+#[test]
+fn borrowed_reads_respect_nested_scopes_and_clones() {
+    let input = hex!("00000005 00000001 aa bb");
+    let mut decoder = Decoder::from_bytes(&input).unwrap();
+    let (bytes, mut clone) = decoder
+        .read_prefixed(|inner| {
+            let clone = inner.clone();
+            Ok::<_, Error>((inner.read_string_bytes_ref()?, clone))
+        })
+        .unwrap();
+    assert!(core::ptr::eq(bytes, &raw const input[8..9]));
+    assert_eq!(clone.read_slice(6), Err(Error::Length));
+    assert_eq!(clone.read_slice(0), Err(Error::Failed));
+    assert_eq!(clone.finish(()), Err(Error::Failed));
+    assert_eq!(decoder.read_slice(1), Ok(&[0xbb][..]));
+    assert_eq!(decoder.finish(()), Ok(()));
+}
+
+#[test]
+fn borrowed_string_errors_invalidate_decoder() {
+    let input = hex!("00000005 00000002 aa bb");
+    let mut decoder = Decoder::from_bytes(&input).unwrap();
+    assert_eq!(
+        decoder.read_prefixed(Decoder::read_string_bytes_ref),
+        Err(Error::Length)
+    );
+    assert_eq!(decoder.remaining_len(), 2);
+    assert_eq!(decoder.read_string_ref(), Err(Error::Failed));
+
+    let input = hex!("00000001 ff");
+    let mut decoder = Decoder::from_bytes(&input).unwrap();
+    assert_eq!(decoder.read_string_ref(), Err(Error::CharacterEncoding));
+    assert_eq!(decoder.finish(()), Err(Error::Failed));
+}
+
+#[test]
+fn drain_prefixed_across_chunks() {
+    #[derive(Debug, Eq, PartialEq)]
+    struct Value;
+
+    impl Decode for Value {
+        type Error = Error;
+
+        fn decode(decoder: &mut Decoder<impl Reader>) -> Result<Self, Error> {
+            assert_eq!(decoder.drain_prefixed()?, 129);
+            assert_eq!(u8::decode(decoder)?, 0xbb);
+            Ok(Self)
+        }
+    }
+
+    let mut input = [0xaa; 134];
+    input[..4].copy_from_slice(&129u32.to_be_bytes());
+    input[133] = 0xbb;
+    check_backends(&input, Ok(Value));
+}
+
+#[test]
+fn excessive_drain_stops_at_the_active_boundary() {
+    let mut decoder = Decoder::from_bytes(&[0xaa; 66]).unwrap();
+    let result = decoder.read_nested(65, |inner| inner.drain(usize::MAX));
+    assert_eq!(result, Err(Error::Length));
+    assert_eq!(decoder.remaining_len(), 1);
+    assert_eq!(decoder.drain(1), Err(Error::Failed));
+    assert_eq!(decoder.finish(()), Err(Error::Failed));
+}
+
+#[test]
 fn nested_scopes_and_siblings() {
     #[derive(Debug, Eq, PartialEq)]
     struct Value;
@@ -309,6 +393,10 @@ fn partially_advanced_reader_cannot_be_reused_after_error() {
     }
 
     let mut decoder = PartialReader(&[0xaa, 0xbb]).into_decoder().unwrap();
+    let mut drain = decoder.clone();
+    assert_eq!(drain.drain(2), Err(Error::CharacterEncoding));
+    assert_eq!(drain.finish(()), Err(Error::Failed));
+
     assert_eq!(u8::decode(&mut decoder), Err(Error::CharacterEncoding));
     assert_eq!(decoder.clone().finish(()), Err(Error::Failed));
     assert_eq!(u8::decode(&mut decoder), Err(Error::Failed));
