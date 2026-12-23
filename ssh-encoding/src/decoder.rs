@@ -62,6 +62,57 @@ impl<'i> Decoder<&'i [u8]> {
     pub fn from_bytes(bytes: &'i [u8]) -> Result<Self> {
         Self::new(bytes)
     }
+
+    /// Borrow the next `len` bytes directly from the binary input.
+    ///
+    /// The slice borrows the input, so it remains valid after advancing or dropping the decoder.
+    /// Use [`Self::read_string_bytes_ref`] if the length is encoded in the input.
+    ///
+    /// # Errors
+    /// - Returns [`Error::Failed`] if the decoder has already failed.
+    /// - Returns [`Error::Length`] if `len` exceeds the remaining length of the active scope.
+    pub fn read_slice(&mut self, len: usize) -> Result<&'i [u8]> {
+        self.check_len(len)?;
+
+        // The active scope can end before the input does, but never after it.
+        let (bytes, rest) = self.reader.split_at(len);
+        self.reader = rest;
+        self.position += len;
+        Ok(bytes)
+    }
+
+    /// Borrow the body of a length-prefixed SSH binary `string` directly from the input.
+    ///
+    /// Unlike [`Self::read_string_bytes`], this needs no output buffer.
+    ///
+    /// # Errors
+    /// Propagates errors returned by [`Self::read_prefixed`] or [`Self::read_slice`].
+    pub fn read_string_bytes_ref(&mut self) -> Result<&'i [u8]> {
+        self.read_prefixed(|reader| reader.read_slice(reader.remaining_len()))
+    }
+
+    /// Borrow the body of a length-prefixed UTF-8 SSH `string` directly from the input.
+    ///
+    /// # Example
+    /// ```
+    /// use ssh_encoding::Decoder;
+    ///
+    /// let mut decoder = Decoder::from_bytes(b"\0\0\0\x03key\0\0\0\x01\xff")?;
+    /// let name = decoder.read_string_ref()?;
+    /// let data = decoder.read_string_bytes_ref()?;
+    /// assert_eq!(decoder.finish((name, data))?, ("key", &[0xff][..]));
+    /// # Ok::<(), ssh_encoding::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    /// - Propagates errors returned by [`Self::read_prefixed`] or [`Self::read_slice`].
+    /// - Returns [`Error::CharacterEncoding`] if the data is not valid UTF-8.
+    pub fn read_string_ref(&mut self) -> Result<&'i str> {
+        self.read_prefixed(|reader| {
+            let bytes = reader.read_slice(reader.remaining_len())?;
+            Ok(str::from_utf8(bytes)?)
+        })
+    }
 }
 
 #[cfg(feature = "base64")]
@@ -121,14 +172,7 @@ impl<R: Reader> Decoder<R> {
     /// - Returns [`Error::Length`] if `out` exceeds the remaining length.
     /// - Propagates errors returned from [`Reader::read`].
     pub fn read<'o>(&mut self, out: &'o mut [u8]) -> Result<&'o [u8]> {
-        if self.failed {
-            return Err(Error::Failed);
-        }
-
-        if out.len() > self.remaining_len() {
-            self.failed = true;
-            return Err(Error::Length);
-        }
+        self.check_len(out.len())?;
 
         // Avoid calling streaming decoders for empty reads.
         if out.is_empty() {
@@ -201,6 +245,7 @@ impl<R: Reader> Decoder<R> {
     ///
     /// The `uint32` length prefix gives the number of payload bytes to read ([RFC4251 §5]).
     /// To decode to a `str`, use [`Decoder::read_string`].
+    /// For binary input, [`Decoder::read_string_bytes_ref`] can borrow the payload.
     ///
     /// The [`Decode`] impl on `Vec<u8>` can be used to allocate a buffer for the result.
     ///
@@ -233,8 +278,8 @@ impl<R: Reader> Decoder<R> {
     /// > string "testing" is represented as 00 00 00 07 t e s t i n g.  The
     /// > UTF-8 mapping does not alter the encoding of US-ASCII characters.
     ///
-    /// Storage for the string data must be provided as mutable byte slice in order to accommodate
-    /// `no_alloc` use cases.
+    /// Supply a buffer to decode without allocating, or use [`Decoder::read_string_ref`]
+    /// to borrow the string directly from binary input.
     ///
     /// The [`Decode`] impl on `String` can be used to allocate a buffer for the result.
     ///
@@ -304,10 +349,18 @@ impl<R: Reader> Decoder<R> {
     ///
     /// # Errors
     /// Propagates errors returned from [`Decoder::read`].
-    pub fn drain(&mut self, n_bytes: usize) -> Result<()> {
-        let mut byte = [0];
-        for _ in 0..n_bytes {
-            self.read(&mut byte)?;
+    pub fn drain(&mut self, mut n_bytes: usize) -> Result<()> {
+        let mut buf = [0; 64];
+        while n_bytes > 0 {
+            // Drain up to the boundary before reporting an excessive length, just
+            // as a sequence of single-byte reads would. Never enter a sibling.
+            let len = n_bytes.min(buf.len()).min(self.remaining_len());
+            if len == 0 {
+                return self.check_len(n_bytes);
+            }
+
+            self.read(&mut buf[..len])?;
+            n_bytes -= len;
         }
         Ok(())
     }
@@ -355,8 +408,8 @@ impl<R: Reader> Decoder<R> {
         Ok(value)
     }
 
-    /// Enter a nested scope, keeping setup independent of the callback type.
-    fn enter_nested(&mut self, len: usize) -> Result<NestedScope<'_, R>> {
+    /// Check the active scope before reading, borrowing, or entering a nested scope.
+    fn check_len(&mut self, len: usize) -> Result<()> {
         if self.failed {
             return Err(Error::Failed);
         }
@@ -365,6 +418,13 @@ impl<R: Reader> Decoder<R> {
             self.failed = true;
             return Err(Error::Length);
         }
+
+        Ok(())
+    }
+
+    /// Enter a nested scope, keeping setup independent of the callback type.
+    fn enter_nested(&mut self, len: usize) -> Result<NestedScope<'_, R>> {
+        self.check_len(len)?;
 
         let outer_depth = self.depth;
         if outer_depth >= MAX_NESTING_DEPTH {
