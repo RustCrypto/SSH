@@ -1097,7 +1097,7 @@ mod tests {
     #[test]
     fn sign_and_verify_mldsa44_ed25519() {
         let msg = b"Hello, world!";
-        let keypair = MlDsa44Ed25519Keypair::from_seed(&[42; 64]).unwrap();
+        let keypair = MlDsa44Ed25519Keypair::from_seed(&[42; 64]);
         let signature = keypair.sign(msg);
 
         assert_eq!(signature.algorithm(), Algorithm::MlDsa44Ed25519);
@@ -1123,7 +1123,7 @@ mod tests {
         use crate::{private::KeypairData, public::KeyData};
         use encoding::{Decode, Decoder};
 
-        let keypair = MlDsa44Ed25519Keypair::from_seed(&[7; 64]).unwrap();
+        let keypair = MlDsa44Ed25519Keypair::from_seed(&[7; 64]);
 
         // Public key wire-format round-trips and reports the correct algorithm.
         let public: KeyData = keypair.public().clone().into();
@@ -1147,7 +1147,7 @@ mod tests {
         use crate::private::KeypairData;
         use encoding::{Decode, Decoder};
 
-        let keypair = MlDsa44Ed25519Keypair::from_seed(&[7; 64]).unwrap();
+        let keypair = MlDsa44Ed25519Keypair::from_seed(&[7; 64]);
         let mut encoded = KeypairData::from(keypair).encode_vec().unwrap();
 
         // Corrupt the last byte of the encoded public key, which sits just

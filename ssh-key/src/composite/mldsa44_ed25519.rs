@@ -96,7 +96,8 @@ mod tests {
     const KAT_M: &[u8] = include_bytes!("../../tests/examples/mldsa44_ed25519_kat_m.bin");
     const KAT_CTX: &[u8] = include_bytes!("../../tests/examples/mldsa44_ed25519_kat_ctx.bin");
     const KAT_PK: &[u8] = include_bytes!("../../tests/examples/mldsa44_ed25519_kat_pk.bin");
-    const KAT_SK: &[u8] = include_bytes!("../../tests/examples/mldsa44_ed25519_kat_sk.bin");
+    const KAT_SK: &[u8; MlDsa44Ed25519PrivateKey::BYTE_SIZE] =
+        include_bytes!("../../tests/examples/mldsa44_ed25519_kat_sk.bin");
     const KAT_S: &[u8] = include_bytes!("../../tests/examples/mldsa44_ed25519_kat_s.bin");
     const KAT_S_WITH_CONTEXT: &[u8] =
         include_bytes!("../../tests/examples/mldsa44_ed25519_kat_s_with_context.bin");
@@ -106,15 +107,13 @@ mod tests {
     }
 
     fn kat_keypair() -> MlDsa44Ed25519Keypair {
-        MlDsa44Ed25519Keypair::from_seed(KAT_SK.try_into().expect("KAT private key is 64 bytes"))
-            .expect("KAT private key should expand")
+        MlDsa44Ed25519Keypair::from_seed(KAT_SK)
     }
 
     /// The published vectors pin the encoded key and signature lengths.
     #[test]
     fn kat_sizes() {
         assert_eq!(MlDsa44Ed25519PublicKey::BYTE_SIZE, KAT_PK.len());
-        assert_eq!(MlDsa44Ed25519PrivateKey::BYTE_SIZE, KAT_SK.len());
         assert_eq!(MlDsa44Ed25519PublicKey::SIGNATURE_SIZE, KAT_S.len());
         assert_eq!(KAT_S_WITH_CONTEXT.len(), KAT_S.len());
     }
@@ -269,9 +268,9 @@ mod tests {
     #[test]
     fn private_key_bytes_round_trip() {
         let keypair = kat_keypair();
-        assert_eq!(keypair.private().to_bytes(), KAT_SK);
+        assert_eq!(&keypair.private().to_bytes(), KAT_SK);
         assert_eq!(
-            MlDsa44Ed25519PrivateKey::from_bytes(&keypair.private().to_bytes()).unwrap(),
+            MlDsa44Ed25519PrivateKey::from_bytes(&keypair.private().to_bytes()),
             *keypair.private()
         );
     }

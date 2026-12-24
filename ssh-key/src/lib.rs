@@ -166,6 +166,8 @@ pub use encoding::{self, pem::LineEnding};
 pub use crate::dot_ssh::DotSsh;
 #[cfg(any(feature = "alloc", feature = "mldsa"))]
 pub use crate::signature::{Signature, SigningKey};
+#[cfg(feature = "rand_core")]
+pub use cipher::cipher::common::Generate;
 #[cfg(feature = "getrandom")]
 pub use cipher::cipher::common::getrandom;
 #[cfg(feature = "rand_core")]

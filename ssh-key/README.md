@@ -117,6 +117,22 @@ to enable both composites.
 Both composites are specified in [draft-ietf-sshm-composite-sigs-01].
 The Ed25519 variant shipped in [OpenSSH 10.6].
 
+For either composite private key or keypair, import `ssh_key::Generate` and
+replace `random(&mut rng)` with `generate_from_rng(&mut rng)`. For a fallible
+RNG, use `try_generate_from_rng(&mut rng)?`. With the `getrandom` feature,
+`try_generate()` uses the system RNG.
+
+```rust
+# #[cfg(all(feature = "mldsa", feature = "ed25519", feature = "getrandom"))]
+# {
+use ssh_key::{Generate, private::MlDsa44Ed25519Keypair};
+
+let pair = MlDsa44Ed25519Keypair::try_generate()?;
+let public = pair.public();
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
 With default features disabled, all five algorithms support key generation, OpenSSH
 key encoding and decoding, and signing and verification with `Signature`.
 Heapless builds store the public key and signature bytes inline. ML-DSA also

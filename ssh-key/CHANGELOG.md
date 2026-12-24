@@ -5,7 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## 0.8.0-pre (unreleased)
+### Added
+- Re-export `Generate` with the `rand_core` feature. Both composite private
+  keys and keypairs, as well as `Ed25519PrivateKey`, implement it.
+
 ### Changed
+- `MlDsa44Ed25519PrivateKey::{from_bytes, public_key}` and
+  `MlDsa44Ed25519Keypair::from_seed` now return their values directly.
+  Access the keypair's private fields through `public()` and `private()`.
 - Borrow the key ID and principal names from the signed bytes.
   `Certificate::valid_principals` returns `Principals<'_>` in place of
   `&[String]`. Iteration yields `&str`, and indexed lookup with `get` is linear.
@@ -19,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Require `ssh-encoding` v0.4.3.
 
 ### Removed
+- Replace the composite `random` methods with `Generate::generate_from_rng`
+  or `Generate::try_generate_from_rng`. The latter preserves the RNG's error.
 - Replace `certificate::OptionsMap` with `Options<'_>` and `OptionData<'_>`.
   Lookup is linear. Iterate once to check multiple entries.
 - Replace `Builder::critical_option` and `Builder::extension` with
