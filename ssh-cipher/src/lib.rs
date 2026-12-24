@@ -225,6 +225,33 @@ impl Cipher {
 
     /// Compute the length of padding necessary to pad the given input to
     /// the block size.
+    ///
+    /// This is the shortest such padding, and is empty when the input is already a multiple of the
+    /// block size, as in the OpenSSH private key format.
+    ///
+    /// # Packet padding
+    ///
+    /// The random padding of a binary packet must be at least four bytes long (see
+    /// [RFC4253 § 6]), so it needs another block if the length returned here is shorter:
+    ///
+    /// ```
+    /// use ssh_cipher::Cipher;
+    ///
+    /// /// `input_size` is the length of the part of the packet which has to be a multiple of the
+    /// /// block size, without the padding.
+    /// fn packet_padding_len(cipher: Cipher, input_size: usize) -> usize {
+    ///     match cipher.padding_len(input_size) {
+    ///         len @ 0..4 => len + cipher.block_size(),
+    ///         len => len,
+    ///     }
+    /// }
+    ///
+    /// assert_eq!(packet_padding_len(Cipher::Aes256Ctr, 32), 16);
+    /// assert_eq!(packet_padding_len(Cipher::Aes256Ctr, 30), 18);
+    /// assert_eq!(packet_padding_len(Cipher::Aes256Ctr, 28), 4);
+    /// ```
+    ///
+    /// [RFC4253 § 6]: https://datatracker.ietf.org/doc/html/rfc4253#section-6
     #[allow(clippy::arithmetic_side_effects)]
     #[must_use]
     pub fn padding_len(self, input_size: usize) -> usize {
