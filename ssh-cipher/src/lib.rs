@@ -68,6 +68,9 @@ const CHACHA20_POLY1305: &str = "chacha20-poly1305@openssh.com";
 /// Triple-DES in block chaining (CBC) mode
 const TDES_CBC: &str = "3des-cbc";
 
+/// Minimum length of the random padding in a binary packet, in bytes.
+const MIN_PACKET_PADDING: usize = 4;
+
 /// Nonce for `aes128-gcm@openssh.com`/`aes256-gcm@openssh.com`.
 #[cfg(feature = "aes")]
 pub type AesGcmNonce = Array<u8, U12>;
@@ -225,6 +228,10 @@ impl Cipher {
 
     /// Compute the length of padding necessary to pad the given input to
     /// the block size.
+    ///
+    /// This is the padding used by the OpenSSH private key format, and is empty when the input is
+    /// already a multiple of the block size. Use [`Cipher::packet_padding_len`] for the padding of
+    /// a binary packet, which has a minimum length.
     #[allow(clippy::arithmetic_side_effects)]
     #[must_use]
     pub fn padding_len(self, input_size: usize) -> usize {
@@ -235,6 +242,23 @@ impl Cipher {
         match input_size % self.block_size() {
             0 => 0,
             input_rem => self.block_size() - input_rem,
+        }
+    }
+
+    /// Compute the length of the random padding necessary to pad a binary packet to the block size.
+    ///
+    /// `input_size` is the length of the part of the packet which has to be a multiple of the block
+    /// size, without the padding itself.
+    ///
+    /// This is the shortest padding allowed by [RFC4253 § 6], which requires at least four bytes.
+    ///
+    /// [RFC4253 § 6]: https://datatracker.ietf.org/doc/html/rfc4253#section-6
+    #[allow(clippy::arithmetic_side_effects)]
+    #[must_use]
+    pub fn packet_padding_len(self, input_size: usize) -> usize {
+        match self.padding_len(input_size) {
+            len @ 0..MIN_PACKET_PADDING => len + self.block_size(),
+            len => len,
         }
     }
 
