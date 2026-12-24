@@ -8,6 +8,7 @@ pub(crate) struct ContainerAttributes<'a> {
     pub(crate) length_prefixed: bool,
     pub(crate) discriminant_type: Option<TokenStream>,
     pub(crate) error_type: Option<syn::Type>,
+    pub(crate) try_new: Option<syn::Path>,
     pub(crate) string_tags: Option<StringTags<'a>>,
 }
 
@@ -19,6 +20,7 @@ impl<'a> TryFrom<&'a syn::DeriveInput> for ContainerAttributes<'a> {
         let mut length_prefixed = false;
         let mut discriminant_type = None;
         let mut error_type = None;
+        let mut try_new = None;
         let mut string_tag = false;
         let mut body_prefixed = false;
         let mut private_use = false;
@@ -38,6 +40,14 @@ impl<'a> TryFrom<&'a syn::DeriveInput> for ContainerAttributes<'a> {
                             return Err(meta.error("duplicate `error` attribute"));
                         }
                         error_type = Some(meta.value()?.parse()?);
+                    } else if meta.path.is_ident("try_new") {
+                        if !matches!(input.data, syn::Data::Struct(_)) {
+                            return Err(meta.error("`try_new` requires a struct"));
+                        }
+                        if try_new.is_some() {
+                            return Err(meta.error("duplicate `try_new` attribute"));
+                        }
+                        try_new = Some(meta.value()?.call(syn::Path::parse_mod_style)?);
                     } else if meta.path.is_ident("tag") {
                         if string_tag {
                             return Err(meta.error("duplicate `tag` attribute"));
@@ -129,35 +139,48 @@ impl<'a> TryFrom<&'a syn::DeriveInput> for ContainerAttributes<'a> {
             length_prefixed,
             discriminant_type,
             error_type,
+            try_new,
             string_tags,
         })
     }
 }
 
-pub(crate) struct FieldAttributes {
-    pub(crate) length_prefixed: bool,
+pub(crate) enum FieldAttributes {
+    Plain,
+    LengthPrefixed,
+    Skip,
 }
 
 impl TryFrom<&syn::Field> for FieldAttributes {
     type Error = syn::Error;
 
     fn try_from(field: &syn::Field) -> Result<Self, Self::Error> {
-        let mut length_prefixed = false;
+        let mut mode = Self::Plain;
         for attr in &field.attrs {
             if attr.path().is_ident("ssh") {
                 attr.parse_nested_meta(|meta| {
-                    // #[ssh(length_prefixed)]
-                    if meta.path.is_ident("length_prefixed") {
-                        length_prefixed = true;
+                    let next = if meta.path.is_ident("length_prefixed") {
+                        Self::LengthPrefixed
+                    } else if meta.path.is_ident("skip") {
+                        Self::Skip
                     } else {
                         return Err(syn::Error::new_spanned(meta.path, "unknown attribute"));
+                    };
+                    match (&mode, &next) {
+                        (Self::Skip, Self::Skip) => {
+                            return Err(meta.error("duplicate `skip` attribute"));
+                        }
+                        (Self::Skip, Self::LengthPrefixed) | (Self::LengthPrefixed, Self::Skip) => {
+                            return Err(meta.error("cannot combine `skip` and `length_prefixed`"));
+                        }
+                        _ => mode = next,
                     }
                     Ok(())
                 })?;
             }
         }
 
-        Ok(Self { length_prefixed })
+        Ok(mode)
     }
 }
 

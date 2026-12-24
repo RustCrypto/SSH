@@ -12,7 +12,12 @@ pub(crate) fn try_derive_decode(input: DeriveInput) -> syn::Result<TokenStream> 
     let encoding = &attrs.encoding;
     let name = &input.ident;
     let body = match &input.data {
-        syn::Data::Struct(data) => derive_for_fields(&data.fields, quote! { Self }, encoding)?,
+        syn::Data::Struct(data) => derive_for_fields(
+            &data.fields,
+            quote! { Self },
+            encoding,
+            attrs.try_new.as_ref(),
+        )?,
         syn::Data::Enum(data) => derive_for_enum(name, data, &attrs)?,
         syn::Data::Union(_) => abort!(name, "can't derive `Decode` on union types"),
     };
@@ -68,6 +73,7 @@ fn derive_for_enum(
                 &variant.fields,
                 quote! { #enum_name::#variant_name },
                 encoding,
+                None,
             )?;
             Ok(quote! { if discriminant == const { #discriminant } { #body } })
         })
@@ -90,7 +96,7 @@ fn derive_string_enum(tags: &StringTags<'_>, encoding: &Path) -> syn::Result<Tok
     for (variant, tag) in &tags.known {
         max_len = max_len.max(tag.value().len());
         let name = &variant.ident;
-        let mut body = derive_for_fields(&variant.fields, quote! { Self::#name }, encoding)?;
+        let mut body = derive_for_fields(&variant.fields, quote! { Self::#name }, encoding, None)?;
         if tags.body_prefixed {
             body = quote! { reader.read_prefixed(|reader| Ok::<_, Self::Error>(#body))? };
         }
@@ -175,24 +181,29 @@ fn read_string_tag(tags: &StringTags<'_>, encoding: &Path, max_len: usize) -> To
     }
 }
 
-/// Generate decoding code for the given fields.
-///
-/// This will also handle length-prefixed containers if it is marked as such.
+/// A constructor receives only wire fields. A literal must initialize every field.
 fn derive_for_fields(
     fields: &syn::Fields,
     output_type_or_variant: TokenStream,
     encoding: &Path,
+    try_new: Option<&Path>,
 ) -> syn::Result<TokenStream> {
     let mut field_decoders = Vec::with_capacity(fields.len());
 
     for field in fields {
-        let attrs = FieldAttributes::try_from(field)?;
         let ty = &field.ty;
-        field_decoders.push(if attrs.length_prefixed {
-            quote! { reader.read_prefixed(|reader| <#ty as #encoding::Decode>::decode(reader))? }
-        } else {
-            quote! { <#ty as #encoding::Decode>::decode(reader)? }
+        field_decoders.push(match FieldAttributes::try_from(field)? {
+            FieldAttributes::Plain => quote! { <#ty as #encoding::Decode>::decode(reader)? },
+            FieldAttributes::LengthPrefixed => {
+                quote! { reader.read_prefixed(|reader| <#ty as #encoding::Decode>::decode(reader))? }
+            }
+            FieldAttributes::Skip if try_new.is_some() => continue,
+            FieldAttributes::Skip => quote! { ::core::default::Default::default() },
         });
+    }
+
+    if let Some(constructor) = try_new {
+        return Ok(quote! { #constructor(#(#field_decoders),*)? });
     }
 
     let body = match fields {
@@ -263,6 +274,7 @@ mod tests {
             &syn::Fields::Named(fields),
             quote! { Self },
             &syn::parse_quote!(::wire::encoding),
+            None,
         )
         .unwrap();
         let expected = quote! {
@@ -287,6 +299,7 @@ mod tests {
             &syn::Fields::Unnamed(fields),
             quote! { Self },
             &syn::parse_quote!(::ssh_encoding),
+            None,
         )
         .unwrap();
         let expected = quote! {
@@ -305,6 +318,7 @@ mod tests {
             &syn::Fields::Unit,
             quote! { Self },
             &syn::parse_quote!(::ssh_encoding),
+            None,
         )
         .unwrap();
         let expected = quote! { Self };
@@ -321,6 +335,7 @@ mod tests {
             &syn::Fields::Named(fields),
             quote! { Self },
             &syn::parse_quote!(::ssh_encoding),
+            None,
         );
         assert!(actual.is_err());
         assert!(

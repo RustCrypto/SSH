@@ -21,8 +21,8 @@ fn try_derive_encode_for_struct(
 ) -> syn::Result<TokenStream> {
     let container_attributes = ContainerAttributes::try_from(input)?;
     let encoding = &container_attributes.encoding;
-    let names = fields_variables(fields, true);
-    let (field_lengths, field_encoders) = derive_for_fields(fields, names, encoding)?;
+    let mut names = fields_variables(fields, true);
+    let (field_lengths, field_encoders) = derive_for_fields(fields, &mut names, encoding)?;
     let (length_prefix_len, length_prefix_encoder) =
         maybe_length_prefix(container_attributes.length_prefixed, encoding);
     let struct_name = &input.ident;
@@ -82,23 +82,31 @@ fn try_derive_encode_for_enum(
 
 /// Generate encoding code for the given fields, bound to the given names.
 ///
-/// This will also handle length-prefixing the container if it is marked as such.
+/// Replace skipped bindings with wildcards for use in enum patterns.
 fn derive_for_fields(
     fields: &syn::Fields,
-    names: Vec<TokenStream>,
+    names: &mut [TokenStream],
     encoding: &syn::Path,
 ) -> syn::Result<(Vec<TokenStream>, Vec<TokenStream>)> {
     let writer = writer_ident();
     let mut lengths = Vec::new();
     let mut encoders = Vec::new();
     for (field, name) in fields.iter().zip(names) {
-        let attrs = FieldAttributes::try_from(field)?;
-        if attrs.length_prefixed {
-            lengths.push(quote! { #encoding::Encode::encoded_len_prefixed(#name)? });
-            encoders.push(quote! { #encoding::Encode::encode_prefixed(#name, #writer)?; });
-        } else {
-            lengths.push(quote! { #encoding::Encode::encoded_len(#name)? });
-            encoders.push(quote! { #encoding::Encode::encode(#name, #writer)?; });
+        match FieldAttributes::try_from(field)? {
+            FieldAttributes::Plain => {
+                lengths.push(quote! { #encoding::Encode::encoded_len(#name)? });
+                encoders.push(quote! { #encoding::Encode::encode(#name, #writer)?; });
+            }
+            FieldAttributes::LengthPrefixed => {
+                lengths.push(quote! { #encoding::Encode::encoded_len_prefixed(#name)? });
+                encoders.push(quote! { #encoding::Encode::encode_prefixed(#name, #writer)?; });
+            }
+            FieldAttributes::Skip => {
+                *name = match &field.ident {
+                    Some(ident) => quote! { #ident: _ },
+                    None => quote! { _ },
+                };
+            }
         }
     }
 
@@ -215,14 +223,14 @@ fn variant_arms(
     let encoding = &container_attributes.encoding;
     let writer = writer_ident();
     let variant_name = &variant.ident;
-    let names = fields_variables(&variant.fields, false);
+    let mut names = fields_variables(&variant.fields, false);
+    let (field_lengths, field_encoders) = derive_for_fields(&variant.fields, &mut names, encoding)?;
     let match_variant = match &variant.fields {
         syn::Fields::Unit => quote! {},
         syn::Fields::Named(_) => quote! { {#(#names),*} },
         syn::Fields::Unnamed(_) => quote! { (#(#names),*)  },
     };
 
-    let (field_lengths, field_encoders) = derive_for_fields(&variant.fields, names, encoding)?;
     let (length_prefix_len, length_prefix_encoder) =
         maybe_length_prefix(container_attributes.length_prefixed, encoding);
     let (body_prefix_len, body_prefix) = if container_attributes
@@ -398,9 +406,9 @@ mod tests {
     fn test_derive_for_fields() {
         let fields =
             syn::Fields::Named(syn::parse_quote! {{ a: u8, #[ssh(length_prefixed)] b: &u8 }});
-        let names = fields_variables(&fields, true);
+        let mut names = fields_variables(&fields, true);
         let (lengths, encoders) =
-            derive_for_fields(&fields, names, &syn::parse_quote!(::ssh_encoding)).unwrap();
+            derive_for_fields(&fields, &mut names, &syn::parse_quote!(::ssh_encoding)).unwrap();
         assert_eq_tokens!(
             lengths[0],
             quote! { ::ssh_encoding::Encode::encoded_len(&self.a)? }
@@ -422,9 +430,9 @@ mod tests {
     #[test]
     fn test_derive_for_fields_bad_attribute() {
         let fields = syn::Fields::Named(syn::parse_quote! {{ #[ssh(not_an_attribute)] a: u8 }});
-        let names = fields_variables(&fields, true);
+        let mut names = fields_variables(&fields, true);
         let err =
-            derive_for_fields(&fields, names, &syn::parse_quote!(::ssh_encoding)).unwrap_err();
+            derive_for_fields(&fields, &mut names, &syn::parse_quote!(::ssh_encoding)).unwrap_err();
         assert_eq!(err.to_string(), "unknown attribute");
     }
 
@@ -438,6 +446,7 @@ mod tests {
             encoding: syn::parse_quote!(::ssh_encoding),
             length_prefixed: false,
             error_type: None,
+            try_new: None,
         };
         let err = derive_for_variants(&container_attributes, iter::once(&variant), &enum_name)
             .unwrap_err();
@@ -457,6 +466,7 @@ mod tests {
             encoding: syn::parse_quote!(::ssh_encoding),
             length_prefixed: false,
             error_type: None,
+            try_new: None,
         };
         let err = derive_for_variants(&container_attributes, iter::once(&variant), &enum_name)
             .unwrap_err();
@@ -479,6 +489,7 @@ mod tests {
             encoding: syn::parse_quote!(::ssh_encoding),
             length_prefixed: false,
             error_type: None,
+            try_new: None,
         };
         let (length_arms, encode_arms) =
             derive_for_variants(&container_attributes, variants.iter(), &enum_name).unwrap();

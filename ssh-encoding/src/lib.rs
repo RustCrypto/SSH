@@ -111,8 +111,8 @@
 //!
 //! ## Deriving [`Decode`] and [`Encode`]
 //!
-//! The traits [`Decode`] and [`Encode`] can be derived for any struct or enum where all its fields
-//! implement [`Decode`] and [`Encode`] respectively.
+//! The traits [`Decode`] and [`Encode`] can be derived for structs and enums whose wire fields
+//! implement [`Decode`] and [`Encode`], respectively.
 //!
 //! To use this functionality, enable the `derive` crate feature for `ssh-encoding`.
 //! If you import `ssh-encoding` under another name, specify its path on the type,
@@ -177,6 +177,45 @@
 //! let decoded = Message::decode(&mut Decoder::from_bytes(&encoded)?)?;
 //! assert_eq!(message, decoded);
 //! # Ok::<(), ssh_encoding::Error>(())
+//! ```
+//!
+//! ### Skipped fields and fallible constructors
+//!
+//! Mark a struct or variant field with `#[ssh(skip)]` to leave it out of the wire
+//! format. It contributes no bytes to a length prefix and needs neither codec trait.
+//! By default, [`Decode`] initializes skipped fields with [`Default::default`].
+//!
+//! When a struct needs validation or stores values computed from other fields,
+//! use `#[ssh(try_new = Self::new)]`. [`Decode`] passes the wire fields to that
+//! function in declaration order. The function initializes all skipped fields,
+//! so they need no [`Default`] implementation. Its error must convert into the
+//! decoding error selected by `#[ssh(error = ...)]`, which defaults to [`Error`].
+//!
+#![cfg_attr(feature = "derive", doc = "```")]
+#![cfg_attr(not(feature = "derive"), doc = "```ignore")]
+//! use ssh_encoding::{Decode, Decoder, Encode, Error};
+//!
+//! #[derive(Debug, Decode, Encode)]
+//! #[ssh(try_new = Self::new)]
+//! struct Span {
+//!     start: u32,
+//!     end: u32,
+//!     #[ssh(skip)]
+//!     len: u32,
+//! }
+//!
+//! impl Span {
+//!     fn new(start: u32, end: u32) -> Result<Self, Error> {
+//!         let len = end.checked_sub(start).ok_or(Error::Length)?;
+//!         Ok(Self { start, end, len })
+//!     }
+//! }
+//!
+//! let mut reader = Decoder::from_bytes(&[0, 0, 0, 2, 0, 0, 0, 7])?;
+//! let span = Span::decode(&mut reader)?;
+//! assert_eq!(span.len, 5);
+//! assert_eq!(span.encoded_len()?, 8);
+//! # Ok::<(), Error>(())
 //! ```
 //!
 //! ### String-tagged enums
