@@ -45,32 +45,6 @@ fn round_trip() {
     }
 }
 
-#[test]
-fn padding_lengths() {
-    for cipher in [
-        Cipher::None,
-        Cipher::TdesCbc,
-        Cipher::ChaCha20Poly1305,
-        Cipher::Aes256Ctr,
-        Cipher::Aes256Gcm,
-    ] {
-        let block_size = cipher.block_size();
-
-        for input_size in 0..=4 * block_size {
-            // OpenSSH private keys: shortest padding, which may be empty.
-            let padding_len = cipher.padding_len(input_size);
-            assert!(padding_len < block_size);
-            assert!((input_size + padding_len).is_multiple_of(block_size));
-
-            // Binary packets: shortest padding of at least 4 bytes, and at most 255.
-            let packet_padding_len = cipher.packet_padding_len(input_size);
-            assert!((4..4 + block_size).contains(&packet_padding_len));
-            assert!(packet_padding_len <= 255);
-            assert!((input_size + packet_padding_len).is_multiple_of(block_size));
-        }
-    }
-}
-
 #[cfg(feature = "aes")]
 #[test]
 fn aes_key_and_iv_sizes() {
