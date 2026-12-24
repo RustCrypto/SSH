@@ -152,6 +152,9 @@ use {
     zeroize::Zeroizing,
 };
 
+#[cfg(all(feature = "mldsa", any(feature = "ed25519", feature = "p384")))]
+use crate::Generate;
+
 #[cfg(feature = "encryption")]
 use rand_core::TryCryptoRng;
 
@@ -664,9 +667,11 @@ impl PrivateKey {
                 KeypairData::from(MlDsaKeypair::random(rng, algorithm)?)
             }
             #[cfg(all(feature = "mldsa", feature = "ed25519"))]
-            Algorithm::MlDsa44Ed25519 => KeypairData::from(MlDsa44Ed25519Keypair::random(rng)?),
+            Algorithm::MlDsa44Ed25519 => {
+                KeypairData::from(MlDsa44Ed25519Keypair::generate_from_rng(rng))
+            }
             #[cfg(all(feature = "mldsa", feature = "p384"))]
-            Algorithm::MlDsa87P384 => KeypairData::from(MlDsa87P384Keypair::random(rng)),
+            Algorithm::MlDsa87P384 => KeypairData::from(MlDsa87P384Keypair::generate_from_rng(rng)),
             _ => return Err(Error::AlgorithmUnknown),
         };
         let public_key = public::KeyData::try_from(&key_data)?;

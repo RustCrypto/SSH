@@ -9,7 +9,10 @@ use encoding::{CheckedSum, Decode, Decoder, Encode, Reader, Writer};
 use zeroize::{Zeroize, Zeroizing};
 
 #[cfg(feature = "rand_core")]
-use rand_core::CryptoRng;
+use {
+    crate::Generate,
+    rand_core::{CryptoRng, TryCryptoRng},
+};
 
 /// Ed25519 private key.
 // TODO(tarcieri): use `ed25519::PrivateKey`? (doesn't exist yet)
@@ -23,9 +26,7 @@ impl Ed25519PrivateKey {
     /// Generate a random Ed25519 private key.
     #[cfg(feature = "rand_core")]
     pub fn random<R: CryptoRng + ?Sized>(rng: &mut R) -> Self {
-        let mut key_bytes = [0u8; Self::BYTE_SIZE];
-        rng.fill_bytes(&mut key_bytes);
-        Self(key_bytes)
+        Self::generate_from_rng(rng)
     }
 
     /// Parse Ed25519 private key from bytes.
@@ -38,6 +39,17 @@ impl Ed25519PrivateKey {
     #[must_use]
     pub fn to_bytes(&self) -> [u8; Self::BYTE_SIZE] {
         self.0
+    }
+}
+
+#[cfg(feature = "rand_core")]
+impl Generate for Ed25519PrivateKey {
+    fn try_generate_from_rng<R: TryCryptoRng + ?Sized>(
+        rng: &mut R,
+    ) -> core::result::Result<Self, R::Error> {
+        let mut key = Self([0; Self::BYTE_SIZE]);
+        rng.try_fill_bytes(&mut key.0)?;
+        Ok(key)
     }
 }
 

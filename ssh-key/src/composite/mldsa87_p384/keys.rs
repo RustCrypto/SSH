@@ -1,16 +1,15 @@
 //! Keys for the ML-DSA-87 and ECDSA P-384 composite signature algorithm.
 
 use crate::{
-    Algorithm, Error, Result,
+    Algorithm, Error, Generate, Result,
     mldsa::{PublicKeyBytes, derive_public_key},
 };
-use cipher::cipher::common::Generate;
 use core::fmt;
 use ctutils::{Choice, CtEq};
 use encoding::{CheckedSum, Decode, Decoder, Encode, MpintRef, Reader, Writer};
-use ml_dsa::{EncodedVerifyingKey, MlDsa87, Seed};
+use ml_dsa::{EncodedVerifyingKey, MlDsa87, Seed, common::array::ArrayN};
 use p384::elliptic_curve::sec1::ToSec1Point;
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 use signature::KeypairRef;
 use zeroize::Zeroizing;
 
@@ -85,7 +84,7 @@ pub struct MlDsa87P384PrivateKey {
 }
 
 impl MlDsa87P384PrivateKey {
-    /// Size of an encoded composite private key in bytes.
+    /// Size of the ML-DSA-87 seed and fixed-width P-384 scalar in bytes.
     pub const BYTE_SIZE: usize = size_of::<Seed>() + p384::U384::BYTES;
 
     /// Construct a private key from its dedicated components.
@@ -97,33 +96,17 @@ impl MlDsa87P384PrivateKey {
         }
     }
 
-    /// Create a new private key from byte concatenation of an ML-DSA-87
-    /// key and a 384-bit P384 scalar.
+    /// Construct a private key from the ML-DSA-87 seed followed by the
+    /// 48-byte big-endian P-384 scalar.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Crypto`] if the P-384 half is not a valid secret key.
-    #[expect(
-        clippy::unwrap_used,
-        clippy::missing_panics_doc,
-        reason = "unwraps are infallible: input length is fixed by the array type"
-    )]
-    pub fn from_bytes(bytes: &[u8; MlDsa87P384PrivateKey::BYTE_SIZE]) -> Result<Self> {
-        let (pq, p384) = bytes.split_at(size_of::<Seed>());
-        Ok(Self::new(
-            pq.try_into().unwrap(),
-            p384::SecretKey::from_bytes(p384.try_into().unwrap()).map_err(|_| Error::Crypto)?,
-        ))
-    }
-
-    /// Generate fresh seeds for both components.
-    pub fn random<R: CryptoRng + ?Sized>(rng: &mut R) -> Self {
-        let mut seed = Zeroizing::new(Seed::default());
-        rng.fill_bytes(seed.as_mut_slice());
-        Self {
-            mldsa: seed,
-            p384: p384::SecretKey::generate_from_rng(rng),
-        }
+    /// Returns [`Error::Crypto`] if the P-384 scalar is invalid.
+    pub fn from_bytes(bytes: &[u8; Self::BYTE_SIZE]) -> Result<Self> {
+        let bytes: &ArrayN<u8, { Self::BYTE_SIZE }> = bytes.into();
+        let (mldsa, p384) = bytes.split_ref();
+        let p384 = p384::SecretKey::from_bytes(p384).map_err(|_| Error::Crypto)?;
+        Ok(Self::new(*mldsa, p384))
     }
 
     /// Derive the composite public key.
@@ -149,6 +132,19 @@ impl MlDsa87P384PrivateKey {
     #[must_use]
     pub fn p384(&self) -> &p384::SecretKey {
         &self.p384
+    }
+}
+
+impl Generate for MlDsa87P384PrivateKey {
+    fn try_generate_from_rng<R: TryCryptoRng + ?Sized>(
+        rng: &mut R,
+    ) -> core::result::Result<Self, R::Error> {
+        let mut mldsa = Zeroizing::new(Seed::default());
+        rng.try_fill_bytes(mldsa.as_mut_slice())?;
+        Ok(Self {
+            mldsa,
+            p384: p384::SecretKey::try_generate_from_rng(rng)?,
+        })
     }
 }
 
@@ -224,16 +220,11 @@ pub struct MlDsa87P384Keypair {
 }
 
 impl MlDsa87P384Keypair {
-    /// Generate a random composite keypair.
-    pub fn random<R: CryptoRng + ?Sized>(rng: &mut R) -> Self {
-        MlDsa87P384PrivateKey::random(rng).into()
-    }
-
-    /// Generate keypair from seed.
+    /// Derive a keypair from the ML-DSA-87 seed and 48-byte big-endian P-384 scalar.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Crypto`] if the P-384 half is not a valid secret key.
+    /// Returns [`Error::Crypto`] if the P-384 scalar is invalid.
     pub fn from_seed(seed: &[u8; MlDsa87P384PrivateKey::BYTE_SIZE]) -> Result<Self> {
         Ok(MlDsa87P384PrivateKey::from_bytes(seed)?.into())
     }
@@ -254,6 +245,14 @@ impl MlDsa87P384Keypair {
     #[must_use]
     pub fn public(&self) -> &MlDsa87P384PublicKey {
         &self.public
+    }
+}
+
+impl Generate for MlDsa87P384Keypair {
+    fn try_generate_from_rng<R: TryCryptoRng + ?Sized>(
+        rng: &mut R,
+    ) -> core::result::Result<Self, R::Error> {
+        Ok(MlDsa87P384PrivateKey::try_generate_from_rng(rng)?.into())
     }
 }
 
