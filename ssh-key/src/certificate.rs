@@ -240,10 +240,12 @@ impl Certificate {
 
     /// Encode OpenSSH certificate to a [`String`].
     ///
+    /// Only the valid UTF-8 prefix of the comment is included.
+    ///
     /// # Errors
     /// Returns [`Error::Encoding`] in the event of an encoding error.
     pub fn to_openssh(&self) -> Result<String> {
-        SshFormat::encode_string(self.algorithm_id()?, self, self.comment())
+        SshFormat::encode_string(self.algorithm_id()?, self, self.comment.as_str_lossy())
     }
 
     /// Serialize OpenSSH certificate as raw bytes.
@@ -283,10 +285,12 @@ impl Certificate {
         self.algorithm.clone()
     }
 
-    /// Get the comment on this certificate.
+    /// Borrow the full comment, including any non-UTF-8 bytes.
+    ///
+    /// The comment is outside the signed certificate and is omitted by [`Self::to_bytes`].
     #[must_use]
-    pub fn comment(&self) -> &str {
-        self.comment.as_str_lossy()
+    pub fn comment(&self) -> &Comment {
+        &self.comment
     }
 
     /// Set the comment on this certificate.

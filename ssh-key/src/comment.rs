@@ -8,18 +8,16 @@ use core::{
 };
 use encoding::{Decode, Decoder, Encode, Error, Reader, Writer};
 
-/// SSH key comment (e.g. email address of owner)
+/// SSH key or certificate comment (e.g. the owner's email address).
 ///
-/// Comments may be found in both the binary serialization of  [`PrivateKey`] as well as the text
-/// serialization of [`PublicKey`].
+/// A [`PrivateKey`] stores its comment as an [RFC4251] `string`, which can contain
+/// arbitrary bytes. Use [`Self::as_bytes`] to access the entire comment.
 ///
-/// The binary serialization of [`PrivateKey`] stores the comment encoded as an [RFC4251]
-/// `string` type which can contain arbitrary binary data and does not necessarily represent valid
-/// UTF-8. To support round trip encoding of such comments.
-///
-/// To support round-trip encoding of such comments, this type also supports arbitrary binary data.
+/// When encoding a [`PublicKey`] or [`Certificate`] as OpenSSH text, this crate
+/// includes only the valid UTF-8 prefix returned by [`Self::as_str_lossy`].
 ///
 /// [RFC4251]: https://datatracker.ietf.org/doc/html/rfc4251#section-5
+/// [`Certificate`]: crate::Certificate
 /// [`PrivateKey`]: crate::PrivateKey
 /// [`PublicKey`]: crate::PublicKey
 #[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -123,20 +121,13 @@ impl Comment {
         Ok(str::from_utf8(&self.0)?)
     }
 
-    /// Interpret the comment as a UTF-8 string.
-    ///
-    /// This is the maximal prefix of the comment which can be interpreted as valid UTF-8.
-    // TODO(tarcieri): precompute and store the offset which represents this prefix?
-    #[cfg(feature = "alloc")]
+    /// Return the longest valid UTF-8 prefix, stopping at the first invalid byte.
     #[must_use]
     pub fn as_str_lossy(&self) -> &str {
-        for i in (1..=self.len()).rev() {
-            if let Ok(s) = str::from_utf8(&self.0[..i]) {
-                return s;
-            }
-        }
-
-        ""
+        self.0
+            .utf8_chunks()
+            .next()
+            .map_or("", |chunk| chunk.valid())
     }
 
     /// Is the comment empty?
@@ -157,10 +148,14 @@ mod tests {
     use super::Comment;
 
     #[test]
-    fn as_str_lossy_ignores_non_utf8_data() {
-        const EXAMPLE: &[u8] = b"hello world\xc3\x28";
-
-        let comment = Comment::from(EXAMPLE);
-        assert_eq!(comment.as_str_lossy(), "hello world");
+    fn as_str_lossy_returns_valid_prefix() {
+        for (bytes, prefix) in [
+            (&b""[..], ""),
+            (b"\xfftext", ""),
+            (b"hello world\xc3\x28", "hello world"),
+            (b"\xc3\xa9\xe2\x82", "\u{e9}"),
+        ] {
+            assert_eq!(Comment::from(bytes).as_str_lossy(), prefix);
+        }
     }
 }

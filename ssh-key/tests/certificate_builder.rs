@@ -140,7 +140,7 @@ fn ed25519_sign_and_verify() {
         }
     }
     assert_eq!(cert.signature_key(), ca_key.public_key().key_data());
-    assert_eq!(cert.comment(), COMMENT);
+    assert_eq!(cert.comment().as_str().unwrap(), COMMENT);
 
     let ca_fingerprint = ca_key.fingerprint(Default::default());
     assert!(cert.validate_at(VALID_AT, &[ca_fingerprint]).is_ok());
