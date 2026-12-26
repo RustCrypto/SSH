@@ -6,13 +6,11 @@ use crate::{Error, Result, public::Ed25519PublicKey};
 use core::fmt;
 use ctutils::{Choice, CtEq};
 use encoding::{CheckedSum, Decode, Decoder, Encode, Reader, Writer};
+use signature::KeypairRef;
 use zeroize::{Zeroize, Zeroizing};
 
 #[cfg(feature = "rand_core")]
-use {
-    crate::Generate,
-    rand_core::{CryptoRng, TryCryptoRng},
-};
+use {crate::Generate, rand_core::TryCryptoRng};
 
 /// Ed25519 private key.
 // TODO(tarcieri): use `ed25519::PrivateKey`? (doesn't exist yet)
@@ -22,12 +20,6 @@ pub struct Ed25519PrivateKey([u8; Self::BYTE_SIZE]);
 impl Ed25519PrivateKey {
     /// Size of an Ed25519 private key in bytes.
     pub const BYTE_SIZE: usize = 32;
-
-    /// Generate a random Ed25519 private key.
-    #[cfg(feature = "rand_core")]
-    pub fn random<R: CryptoRng + ?Sized>(rng: &mut R) -> Self {
-        Self::generate_from_rng(rng)
-    }
 
     /// Parse Ed25519 private key from bytes.
     #[must_use]
@@ -87,24 +79,6 @@ impl fmt::Debug for Ed25519PrivateKey {
     }
 }
 
-impl fmt::LowerHex for Ed25519PrivateKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for byte in self.as_ref() {
-            write!(f, "{byte:02x}")?;
-        }
-        Ok(())
-    }
-}
-
-impl fmt::UpperHex for Ed25519PrivateKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for byte in self.as_ref() {
-            write!(f, "{byte:02X}")?;
-        }
-        Ok(())
-    }
-}
-
 impl Drop for Ed25519PrivateKey {
     fn drop(&mut self) {
         self.0.zeroize();
@@ -158,21 +132,37 @@ impl From<&Ed25519PrivateKey> for Ed25519PublicKey {
 /// Ed25519 private/public keypair.
 #[derive(Clone)]
 pub struct Ed25519Keypair {
-    /// Public key.
-    pub public: Ed25519PublicKey,
-
-    /// Private key.
-    pub private: Ed25519PrivateKey,
+    public: Ed25519PublicKey,
+    private: Ed25519PrivateKey,
 }
 
 impl Ed25519Keypair {
     /// Size of an Ed25519 keypair in bytes.
     pub const BYTE_SIZE: usize = 64;
 
-    /// Generate a random Ed25519 private keypair.
-    #[cfg(feature = "ed25519")]
-    pub fn random<R: CryptoRng + ?Sized>(rng: &mut R) -> Self {
-        Ed25519PrivateKey::random(rng).into()
+    /// Combine a public key and a private seed. Without the `ed25519` feature,
+    /// parsing preserves both components without checking that they match.
+    ///
+    /// # Errors
+    /// With `ed25519` enabled, returns [`Error::Crypto`] if the keys do not match.
+    pub fn new(public: Ed25519PublicKey, private: Ed25519PrivateKey) -> Result<Self> {
+        #[cfg(feature = "ed25519")]
+        if Ed25519PublicKey::from(&private) != public {
+            return Err(Error::Crypto);
+        }
+        Ok(Self { public, private })
+    }
+
+    /// Borrow the public key.
+    #[must_use]
+    pub fn public(&self) -> &Ed25519PublicKey {
+        &self.public
+    }
+
+    /// Borrow the private key.
+    #[must_use]
+    pub fn private(&self) -> &Ed25519PrivateKey {
+        &self.private
     }
 
     /// Expand a keypair from a 32-byte seed value.
@@ -185,19 +175,13 @@ impl Ed25519Keypair {
     /// Parse Ed25519 keypair from 64-bytes which comprise the serialized private and public keys.
     ///
     /// # Errors
-    /// Returns [`Error::Crypto`] if the public key does not match the private key.
+    /// With `ed25519` enabled, returns [`Error::Crypto`] if the keys do not match.
     pub fn from_bytes(bytes: &[u8; Self::BYTE_SIZE]) -> Result<Self> {
         let (priv_bytes, pub_bytes) = bytes.split_at(Ed25519PrivateKey::BYTE_SIZE);
         let private = Ed25519PrivateKey::try_from(priv_bytes)?;
         let public = Ed25519PublicKey::try_from(pub_bytes)?;
 
-        // Validate the public key if possible
-        #[cfg(feature = "ed25519")]
-        if Ed25519PublicKey::from(&private) != public {
-            return Err(Error::Crypto);
-        }
-
-        Ok(Ed25519Keypair { private, public })
+        Self::new(public, private)
     }
 
     /// Serialize an Ed25519 keypair as bytes.
@@ -209,6 +193,25 @@ impl Ed25519Keypair {
         result[(Self::BYTE_SIZE / 2)..].copy_from_slice(self.public.as_ref());
         result
     }
+}
+
+#[cfg(feature = "ed25519")]
+impl Generate for Ed25519Keypair {
+    fn try_generate_from_rng<R: TryCryptoRng + ?Sized>(
+        rng: &mut R,
+    ) -> core::result::Result<Self, R::Error> {
+        Ok(Ed25519PrivateKey::try_generate_from_rng(rng)?.into())
+    }
+}
+
+impl AsRef<Ed25519PublicKey> for Ed25519Keypair {
+    fn as_ref(&self) -> &Ed25519PublicKey {
+        self.public()
+    }
+}
+
+impl KeypairRef for Ed25519Keypair {
+    type VerifyingKey = Ed25519PublicKey;
 }
 
 impl CtEq for Ed25519Keypair {
@@ -240,7 +243,7 @@ impl Decode for Ed25519Keypair {
 
         let keypair = Self::from_bytes(&bytes)?;
 
-        // Ensure public key matches the one one the keypair
+        // Both copies of the public key must agree even in parsing-only builds.
         if keypair.public == public {
             Ok(keypair)
         } else {
@@ -292,34 +295,24 @@ impl fmt::Debug for Ed25519Keypair {
 #[cfg(feature = "ed25519")]
 impl From<Ed25519PrivateKey> for Ed25519Keypair {
     fn from(private: Ed25519PrivateKey) -> Ed25519Keypair {
-        let secret = ed25519_dalek::SigningKey::from(&private);
-        let public = secret.verifying_key().into();
-        Ed25519Keypair { private, public }
-    }
-}
-
-#[cfg(feature = "ed25519")]
-impl TryFrom<Ed25519Keypair> for ed25519_dalek::SigningKey {
-    type Error = Error;
-
-    fn try_from(key: Ed25519Keypair) -> Result<ed25519_dalek::SigningKey> {
-        ed25519_dalek::SigningKey::try_from(&key)
-    }
-}
-
-#[cfg(feature = "ed25519")]
-impl TryFrom<&Ed25519Keypair> for ed25519_dalek::SigningKey {
-    type Error = Error;
-
-    fn try_from(key: &Ed25519Keypair) -> Result<ed25519_dalek::SigningKey> {
-        let signing_key = ed25519_dalek::SigningKey::from(&key.private);
-        let verifying_key = ed25519_dalek::VerifyingKey::try_from(&key.public)?;
-
-        if signing_key.verifying_key() == verifying_key {
-            Ok(signing_key)
-        } else {
-            Err(Error::PublicKey)
+        Self {
+            public: Ed25519PublicKey::from(&private),
+            private,
         }
+    }
+}
+
+#[cfg(feature = "ed25519")]
+impl From<Ed25519Keypair> for ed25519_dalek::SigningKey {
+    fn from(key: Ed25519Keypair) -> Self {
+        Self::from(&key)
+    }
+}
+
+#[cfg(feature = "ed25519")]
+impl From<&Ed25519Keypair> for ed25519_dalek::SigningKey {
+    fn from(key: &Ed25519Keypair) -> Self {
+        Self::from(key.private())
     }
 }
 

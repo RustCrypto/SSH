@@ -4,7 +4,7 @@ use crate::{Algorithm, EcdsaCurve, Error, Result, public::EcdsaPublicKey};
 use core::fmt;
 use ctutils::{Choice, CtEq};
 use encoding::{CheckedSum, Decode, Decoder, Encode, MpintRef, Reader, Writer};
-use sec1::consts::{U32, U48, U66};
+use signature::KeypairRef;
 use zeroize::Zeroize;
 
 #[cfg(feature = "rand_core")]
@@ -135,24 +135,6 @@ impl<const SIZE: usize> fmt::Debug for EcdsaPrivateKey<SIZE> {
     }
 }
 
-impl<const SIZE: usize> fmt::LowerHex for EcdsaPrivateKey<SIZE> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for byte in self.as_ref() {
-            write!(f, "{byte:02x}")?;
-        }
-        Ok(())
-    }
-}
-
-impl<const SIZE: usize> fmt::UpperHex for EcdsaPrivateKey<SIZE> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for byte in self.as_ref() {
-            write!(f, "{byte:02X}")?;
-        }
-        Ok(())
-    }
-}
-
 impl<const SIZE: usize> Drop for EcdsaPrivateKey<SIZE> {
     fn drop(&mut self) {
         self.bytes.zeroize();
@@ -187,43 +169,106 @@ impl From<p521::SecretKey> for EcdsaPrivateKey<66> {
     }
 }
 
-/// Elliptic Curve Digital Signature Algorithm (ECDSA) private/public keypair.
+/// ECDSA keypair. The public key determines the curve and the width of the private scalar.
+///
+/// Use [`Self::public`] to match on the curve, and [`Self::private_key_bytes`] to
+/// borrow the corresponding fixed-width, big-endian scalar.
 #[derive(Clone, Debug)]
-pub enum EcdsaKeypair {
-    /// NIST P-256 ECDSA keypair.
-    NistP256 {
-        /// Public key.
-        public: sec1::EncodedPoint<U32>,
+pub struct EcdsaKeypair {
+    public: EcdsaPublicKey,
+    private: Scalar,
+}
 
-        /// Private key.
-        private: EcdsaPrivateKey<32>,
-    },
-
-    /// NIST P-384 ECDSA keypair.
-    NistP384 {
-        /// Public key.
-        public: sec1::EncodedPoint<U48>,
-
-        /// Private key.
-        private: EcdsaPrivateKey<48>,
-    },
-
-    /// NIST P-521 ECDSA keypair.
-    NistP521 {
-        /// Public key.
-        public: sec1::EncodedPoint<U66>,
-
-        /// Private key.
-        private: EcdsaPrivateKey<66>,
-    },
+/// Keep each scalar in its native width so signing and encoding use the
+/// same representation as standalone ECDSA private keys.
+#[derive(Clone, Debug)]
+enum Scalar {
+    NistP256(EcdsaPrivateKey<32>),
+    NistP384(EcdsaPrivateKey<48>),
+    NistP521(EcdsaPrivateKey<66>),
 }
 
 impl EcdsaKeypair {
-    /// Generate a random ECDSA private key.
+    /// Construct a keypair from a SEC1 public key and a fixed-width, big-endian scalar.
+    ///
+    /// With the corresponding curve feature enabled, check that the public
+    /// point is the one derived from the scalar. Parsing-only builds preserve
+    /// both components without performing curve arithmetic.
     ///
     /// # Errors
-    /// Returns [`Error::AlgorithmUnsupported`] if support has not been enabled for the given
-    /// elliptic curve, e.g. the `p256`, `p384`, or `p521` crate feature has not been enabled.
+    /// Returns an error if the scalar has the wrong width or a curve check fails.
+    pub fn new(public: EcdsaPublicKey, private: &[u8]) -> Result<Self> {
+        let private = match public.curve() {
+            EcdsaCurve::NistP256 => Scalar::NistP256(EcdsaPrivateKey {
+                bytes: private.try_into()?,
+            }),
+            EcdsaCurve::NistP384 => Scalar::NistP384(EcdsaPrivateKey {
+                bytes: private.try_into()?,
+            }),
+            EcdsaCurve::NistP521 => Scalar::NistP521(EcdsaPrivateKey {
+                bytes: private.try_into()?,
+            }),
+        };
+        Self::from_parts(public, private)
+    }
+
+    /// OpenSSH and PuTTY both store the private scalar as an SSH mpint.
+    pub(crate) fn decode_private(
+        public: EcdsaPublicKey,
+        reader: &mut Decoder<impl Reader>,
+    ) -> Result<Self> {
+        let private = match public.curve() {
+            EcdsaCurve::NistP256 => Scalar::NistP256(Decode::decode(reader)?),
+            EcdsaCurve::NistP384 => Scalar::NistP384(Decode::decode(reader)?),
+            EcdsaCurve::NistP521 => Scalar::NistP521(Decode::decode(reader)?),
+        };
+        Self::from_parts(public, private)
+    }
+
+    fn from_parts(public: EcdsaPublicKey, private: Scalar) -> Result<Self> {
+        let pair = Self { public, private };
+
+        // ValidatePublicKey derives the point with the supplied SEC1 compression
+        // setting, so both encodings round-trip without changing the public key.
+        #[cfg(any(feature = "p256", feature = "p384", feature = "p521"))]
+        match &pair.public {
+            #[cfg(feature = "p256")]
+            EcdsaPublicKey::NistP256(point) => {
+                use p256::elliptic_curve::sec1::ValidatePublicKey;
+
+                let secret = p256::SecretKey::from_slice(pair.private_key_bytes())
+                    .map_err(|_| Error::Crypto)?;
+                p256::NistP256::validate_public_key(&secret, point)
+                    .map_err(|_| Error::PublicKey)?;
+            }
+            #[cfg(feature = "p384")]
+            EcdsaPublicKey::NistP384(point) => {
+                use p384::elliptic_curve::sec1::ValidatePublicKey;
+
+                let secret = p384::SecretKey::from_slice(pair.private_key_bytes())
+                    .map_err(|_| Error::Crypto)?;
+                p384::NistP384::validate_public_key(&secret, point)
+                    .map_err(|_| Error::PublicKey)?;
+            }
+            #[cfg(feature = "p521")]
+            EcdsaPublicKey::NistP521(point) => {
+                use p521::elliptic_curve::sec1::ValidatePublicKey;
+
+                let secret = p521::SecretKey::from_slice(pair.private_key_bytes())
+                    .map_err(|_| Error::Crypto)?;
+                p521::NistP521::validate_public_key(&secret, point)
+                    .map_err(|_| Error::PublicKey)?;
+            }
+            #[cfg(not(all(feature = "p256", feature = "p384", feature = "p521")))]
+            _ => (),
+        }
+        Ok(pair)
+    }
+
+    /// Generate a random ECDSA keypair for the given curve.
+    ///
+    /// # Errors
+    /// Returns [`Error::AlgorithmUnsupported`] if the curve feature is disabled.
     #[cfg(feature = "rand_core")]
     #[allow(unused_variables)]
     pub fn random<R: CryptoRng + ?Sized>(rng: &mut R, curve: EcdsaCurve) -> Result<Self> {
@@ -231,28 +276,25 @@ impl EcdsaKeypair {
             #[cfg(feature = "p256")]
             EcdsaCurve::NistP256 => {
                 let private = p256::SecretKey::generate_from_rng(rng);
-                let public = private.public_key();
-                Ok(EcdsaKeypair::NistP256 {
-                    private: private.into(),
-                    public: public.into(),
+                Ok(Self {
+                    public: EcdsaPublicKey::NistP256(private.public_key().into()),
+                    private: Scalar::NistP256(private.into()),
                 })
             }
             #[cfg(feature = "p384")]
             EcdsaCurve::NistP384 => {
                 let private = p384::SecretKey::generate_from_rng(rng);
-                let public = private.public_key();
-                Ok(EcdsaKeypair::NistP384 {
-                    private: private.into(),
-                    public: public.into(),
+                Ok(Self {
+                    public: EcdsaPublicKey::NistP384(private.public_key().into()),
+                    private: Scalar::NistP384(private.into()),
                 })
             }
             #[cfg(feature = "p521")]
             EcdsaCurve::NistP521 => {
                 let private = p521::SecretKey::generate_from_rng(rng);
-                let public = private.public_key();
-                Ok(EcdsaKeypair::NistP521 {
-                    private: private.into(),
-                    public: public.into(),
+                Ok(Self {
+                    public: EcdsaPublicKey::NistP521(private.public_key().into()),
+                    private: Scalar::NistP521(private.into()),
                 })
             }
             #[cfg(not(all(feature = "p256", feature = "p384", feature = "p521")))]
@@ -262,64 +304,55 @@ impl EcdsaKeypair {
         }
     }
 
-    /// Get the [`Algorithm`] for this public key type.
+    /// Get the SSH algorithm for this keypair.
     #[must_use]
     pub fn algorithm(&self) -> Algorithm {
-        Algorithm::Ecdsa {
-            curve: self.curve(),
-        }
+        self.public.algorithm()
     }
 
-    /// Get the [`EcdsaCurve`] for this key.
+    /// Get the curve for this keypair.
     #[must_use]
     pub fn curve(&self) -> EcdsaCurve {
-        match self {
-            Self::NistP256 { .. } => EcdsaCurve::NistP256,
-            Self::NistP384 { .. } => EcdsaCurve::NistP384,
-            Self::NistP521 { .. } => EcdsaCurve::NistP521,
-        }
+        self.public.curve()
     }
 
-    /// Get the bytes representing the public key.
+    /// Borrow the public key.
+    #[must_use]
+    pub fn public(&self) -> &EcdsaPublicKey {
+        &self.public
+    }
+
+    /// Borrow the SEC1 encoding of the public key.
     #[must_use]
     pub fn public_key_bytes(&self) -> &[u8] {
-        match self {
-            Self::NistP256 { public, .. } => public.as_ref(),
-            Self::NistP384 { public, .. } => public.as_ref(),
-            Self::NistP521 { public, .. } => public.as_ref(),
-        }
+        self.public.as_sec1_bytes()
     }
 
-    /// Get the bytes representing the private key.
+    /// Borrow the fixed-width, big-endian private scalar.
     #[must_use]
     pub fn private_key_bytes(&self) -> &[u8] {
-        match self {
-            Self::NistP256 { private, .. } => private.as_ref(),
-            Self::NistP384 { private, .. } => private.as_ref(),
-            Self::NistP521 { private, .. } => private.as_ref(),
+        match &self.private {
+            Scalar::NistP256(private) => private.as_slice(),
+            Scalar::NistP384(private) => private.as_slice(),
+            Scalar::NistP521(private) => private.as_slice(),
         }
     }
 }
 
+impl AsRef<EcdsaPublicKey> for EcdsaKeypair {
+    fn as_ref(&self) -> &EcdsaPublicKey {
+        self.public()
+    }
+}
+
+impl KeypairRef for EcdsaKeypair {
+    type VerifyingKey = EcdsaPublicKey;
+}
+
 impl CtEq for EcdsaKeypair {
     fn ct_eq(&self, other: &Self) -> Choice {
-        let public_eq = Choice::from(u8::from(
-            EcdsaPublicKey::from(self) == EcdsaPublicKey::from(other),
-        ));
-
-        let private_key_a = match self {
-            Self::NistP256 { private, .. } => private.as_slice(),
-            Self::NistP384 { private, .. } => private.as_slice(),
-            Self::NistP521 { private, .. } => private.as_slice(),
-        };
-
-        let private_key_b = match other {
-            Self::NistP256 { private, .. } => private.as_slice(),
-            Self::NistP384 { private, .. } => private.as_slice(),
-            Self::NistP521 { private, .. } => private.as_slice(),
-        };
-
-        public_eq & private_key_a.ct_eq(private_key_b)
+        Choice::from(u8::from(self.public == other.public))
+            & self.private_key_bytes().ct_eq(other.private_key_bytes())
     }
 }
 
@@ -335,61 +368,52 @@ impl Decode for EcdsaKeypair {
     type Error = Error;
 
     fn decode(reader: &mut Decoder<impl Reader>) -> Result<Self> {
-        match EcdsaPublicKey::decode(reader)? {
-            EcdsaPublicKey::NistP256(public) => {
-                let private = EcdsaPrivateKey::<32>::decode(reader)?;
-                Ok(Self::NistP256 { public, private })
-            }
-            EcdsaPublicKey::NistP384(public) => {
-                let private = EcdsaPrivateKey::<48>::decode(reader)?;
-                Ok(Self::NistP384 { public, private })
-            }
-            EcdsaPublicKey::NistP521(public) => {
-                let private = EcdsaPrivateKey::<66>::decode(reader)?;
-                Ok(Self::NistP521 { public, private })
-            }
-        }
+        Self::decode_private(EcdsaPublicKey::decode(reader)?, reader)
     }
 }
 
 impl Encode for EcdsaKeypair {
     fn encoded_len(&self) -> encoding::Result<usize> {
-        let public_len = EcdsaPublicKey::from(self).encoded_len()?;
-
-        let private_len = match self {
-            Self::NistP256 { private, .. } => private.encoded_len()?,
-            Self::NistP384 { private, .. } => private.encoded_len()?,
-            Self::NistP521 { private, .. } => private.encoded_len()?,
-        };
-
-        [public_len, private_len].checked_sum()
+        [
+            self.public.encoded_len()?,
+            MpintRef::from_bytes(self.private_key_bytes())?.encoded_len()?,
+        ]
+        .checked_sum()
     }
 
     fn encode(&self, writer: &mut impl Writer) -> encoding::Result<()> {
-        EcdsaPublicKey::from(self).encode(writer)?;
-
-        match self {
-            Self::NistP256 { private, .. } => private.encode(writer)?,
-            Self::NistP384 { private, .. } => private.encode(writer)?,
-            Self::NistP521 { private, .. } => private.encode(writer)?,
-        }
-
-        Ok(())
+        self.public.encode(writer)?;
+        MpintRef::from_bytes(self.private_key_bytes())?.encode(writer)
     }
 }
 
 impl From<EcdsaKeypair> for EcdsaPublicKey {
     fn from(keypair: EcdsaKeypair) -> EcdsaPublicKey {
-        EcdsaPublicKey::from(&keypair)
+        keypair.public
     }
 }
 
 impl From<&EcdsaKeypair> for EcdsaPublicKey {
     fn from(keypair: &EcdsaKeypair) -> EcdsaPublicKey {
-        match keypair {
-            EcdsaKeypair::NistP256 { public, .. } => EcdsaPublicKey::NistP256(*public),
-            EcdsaKeypair::NistP384 { public, .. } => EcdsaPublicKey::NistP384(*public),
-            EcdsaKeypair::NistP521 { public, .. } => EcdsaPublicKey::NistP521(*public),
+        keypair.public
+    }
+}
+
+#[cfg(all(
+    any(feature = "alloc", feature = "mldsa"),
+    any(feature = "p256", feature = "p384", feature = "p521")
+))]
+impl signature::Signer<crate::Signature> for EcdsaKeypair {
+    fn try_sign(&self, message: &[u8]) -> signature::Result<crate::Signature> {
+        match &self.private {
+            #[cfg(feature = "p256")]
+            Scalar::NistP256(private) => private.try_sign(message),
+            #[cfg(feature = "p384")]
+            Scalar::NistP384(private) => private.try_sign(message),
+            #[cfg(feature = "p521")]
+            Scalar::NistP521(private) => private.try_sign(message),
+            #[cfg(not(all(feature = "p256", feature = "p384", feature = "p521")))]
+            _ => Err(self.algorithm().unsupported_error().into()),
         }
     }
 }

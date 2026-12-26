@@ -152,7 +152,7 @@ use {
     zeroize::Zeroizing,
 };
 
-#[cfg(all(feature = "mldsa", any(feature = "ed25519", feature = "p384")))]
+#[cfg(any(feature = "ed25519", all(feature = "mldsa", feature = "p384")))]
 use crate::Generate;
 
 #[cfg(feature = "encryption")]
@@ -657,7 +657,7 @@ impl PrivateKey {
             #[cfg(any(feature = "p256", feature = "p384", feature = "p521"))]
             Algorithm::Ecdsa { curve } => KeypairData::from(EcdsaKeypair::random(rng, curve)?),
             #[cfg(feature = "ed25519")]
-            Algorithm::Ed25519 => KeypairData::from(Ed25519Keypair::random(rng)),
+            Algorithm::Ed25519 => KeypairData::from(Ed25519Keypair::generate_from_rng(rng)),
             #[cfg(feature = "rsa")]
             Algorithm::Rsa { .. } => {
                 KeypairData::from(RsaKeypair::random(rng, DEFAULT_RSA_KEY_SIZE)?)
