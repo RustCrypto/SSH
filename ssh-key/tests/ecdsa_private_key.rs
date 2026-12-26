@@ -5,20 +5,75 @@
 
 use encoding::{Base64Writer, Decode, Decoder, Encode};
 use hex_literal::hex;
-use ssh_key::{PrivateKey, private::EcdsaPrivateKey};
+use ssh_key::{
+    PrivateKey,
+    private::{EcdsaKeypair, EcdsaPrivateKey},
+};
 
 // Throwaway OpenSSH key from https://github.com/RustCrypto/SSH/issues/620.
 const SHORT_P256_KEY: &str = include_str!("examples/id_ecdsa_p256_short");
 
 #[test]
+fn keypair_components() {
+    use signature::Keypair;
+
+    for (fixture, check_pair) in [
+        (SHORT_P256_KEY, cfg!(feature = "p256")),
+        (
+            include_str!("examples/id_ecdsa_p384"),
+            cfg!(feature = "p384"),
+        ),
+        (
+            include_str!("examples/id_ecdsa_p521"),
+            cfg!(feature = "p521"),
+        ),
+    ] {
+        let key = PrivateKey::from_openssh(fixture).unwrap();
+        let pair = key.key_data().ecdsa().unwrap();
+        let public = *pair.public();
+        let scalar = pair.private_key_bytes();
+        assert_eq!(pair.verifying_key(), public);
+        assert_eq!(EcdsaKeypair::new(public, scalar).unwrap(), *pair);
+        assert!(EcdsaKeypair::new(public, &scalar[1..]).is_err());
+
+        // Change the scalar without changing its length or the encoded point.
+        let mut encoded = vec![0; pair.encoded_len().unwrap()];
+        pair.encode(&mut encoded.as_mut_slice()).unwrap();
+        *encoded.last_mut().unwrap() ^= 1;
+        let decoded = EcdsaKeypair::decode(&mut Decoder::from_bytes(&encoded).unwrap());
+        if check_pair {
+            assert_eq!(decoded, Err(ssh_key::Error::PublicKey));
+        } else {
+            assert_eq!(decoded.unwrap().public(), &public);
+        }
+    }
+}
+
+#[cfg(feature = "p256")]
+#[test]
+fn compressed_public_key_round_trip() {
+    use p256::elliptic_curve::sec1::ToSec1Point;
+    use ssh_key::public::EcdsaPublicKey;
+
+    let secret = p256::SecretKey::from_slice(&[42; 32]).unwrap();
+    let point = secret.public_key().to_sec1_point(true);
+    let pair = EcdsaKeypair::new(EcdsaPublicKey::NistP256(point), &secret.to_bytes()).unwrap();
+    assert_eq!(pair.public_key_bytes(), point.as_bytes());
+    let mut encoded = vec![0; pair.encoded_len().unwrap()];
+    pair.encode(&mut encoded.as_mut_slice()).unwrap();
+    assert_eq!(
+        EcdsaKeypair::decode(&mut Decoder::from_bytes(&encoded).unwrap()).unwrap(),
+        pair
+    );
+}
+
+#[test]
 fn decode_short_p256_openssh() {
     let key = PrivateKey::from_openssh(SHORT_P256_KEY).unwrap();
-    let ssh_key::private::EcdsaKeypair::NistP256 { private, .. } = key.key_data().ecdsa().unwrap()
-    else {
-        panic!("unexpected ECDSA curve");
-    };
+    let pair = key.key_data().ecdsa().unwrap();
+    assert_eq!(pair.curve(), ssh_key::EcdsaCurve::NistP256);
     assert_eq!(
-        private.as_slice(),
+        pair.private_key_bytes(),
         &hex!("0069aaed302f8421543fffa7b5eecb6f17a2bf72ab2df53b548aeab9e42d9106")
     );
 

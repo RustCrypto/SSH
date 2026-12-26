@@ -1,7 +1,8 @@
-//! Key generation for both SSH composite signature algorithms.
+//! Generation of Ed25519 and composite keys with caller-provided randomness.
 
-#![cfg(all(feature = "mldsa", any(feature = "ed25519", feature = "p384")))]
+#![cfg(any(feature = "ed25519", all(feature = "mldsa", feature = "p384")))]
 
+#[cfg(feature = "mldsa")]
 use core::fmt::Debug;
 use ssh_key::{
     Generate,
@@ -30,6 +31,7 @@ impl TryRng for FixtureRng<'_> {
 
 impl TryCryptoRng for FixtureRng<'_> {}
 
+#[cfg(feature = "mldsa")]
 fn check_rng_errors<T: Generate + Debug>() {
     // Fail first on the ML-DSA seed, then after supplying the entire seed.
     for bytes in [&[][..], &[0; 32][..]] {
@@ -39,6 +41,25 @@ fn check_rng_errors<T: Generate + Debug>() {
 }
 
 #[cfg(feature = "ed25519")]
+#[test]
+fn ed25519() {
+    use signature::Keypair;
+    use ssh_key::private::{Ed25519Keypair, Ed25519PrivateKey};
+
+    let seed = [42; Ed25519PrivateKey::BYTE_SIZE];
+    let pair = Ed25519Keypair::try_generate_from_rng(&mut FixtureRng(&seed)).expect("one seed");
+    assert_eq!(pair, Ed25519Keypair::from_seed(&seed));
+    assert_eq!(pair.private().as_ref(), &seed);
+    assert_eq!(pair.verifying_key(), *pair.public());
+
+    let dalek = ed25519_dalek::SigningKey::from(&pair);
+    assert_eq!(Ed25519Keypair::from(dalek), pair);
+    let err = Ed25519Keypair::try_generate_from_rng(&mut FixtureRng(&seed[..31]))
+        .expect_err("incomplete seed");
+    assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);
+}
+
+#[cfg(all(feature = "mldsa", feature = "ed25519"))]
 #[test]
 fn mldsa44_ed25519() {
     use ssh_key::private::{MlDsa44Ed25519Keypair, MlDsa44Ed25519PrivateKey};
@@ -55,7 +76,7 @@ fn mldsa44_ed25519() {
     assert!(MlDsa44Ed25519PrivateKey::try_from(&seed[..63]).is_err());
 }
 
-#[cfg(feature = "p384")]
+#[cfg(all(feature = "mldsa", feature = "p384"))]
 #[test]
 fn mldsa87_p384() {
     use chacha20::{ChaCha8Rng, rand_core::SeedableRng};

@@ -529,55 +529,24 @@ fn decode_private_key_as(
             reader.read_prefixed(|reader| reader.read(buf.as_mut()))?;
 
             let private = Ed25519PrivateKey::from_bytes(&buf);
-            Ok(KeypairData::Ed25519(Ed25519Keypair {
-                public: *pk,
-                private,
-            }))
+            Ok(KeypairData::Ed25519(Ed25519Keypair::new(*pk, private)?))
         }
 
         #[cfg(any(feature = "p256", feature = "p384", feature = "p521"))]
         (Algorithm::Ecdsa { curve }, KeyData::Ecdsa(public)) => {
-            // PPK encodes EcDSA private exponent as an mpint
-            use crate::private::EcdsaKeypair;
-            use crate::public::EcdsaPublicKey;
-            use crate::{EcdsaCurve, Mpint};
+            use crate::{EcdsaCurve, private::EcdsaKeypair};
 
-            // Copy and pad exponent
-            let e = Mpint::decode(reader)?;
-            let e_bytes = e.as_bytes();
-            if e_bytes.len() > curve.field_size() {
+            // PPK import requires the backend for the selected curve.
+            let enabled = match curve {
+                EcdsaCurve::NistP256 => cfg!(feature = "p256"),
+                EcdsaCurve::NistP384 => cfg!(feature = "p384"),
+                EcdsaCurve::NistP521 => cfg!(feature = "p521"),
+            };
+            if !enabled || public.curve() != *curve {
                 return Err(Error::Crypto);
             }
 
-            type Ec = EcdsaCurve;
-            type Epk = EcdsaPublicKey;
-            type Ekp = EcdsaKeypair;
-
-            let keypair: Ekp = match (curve, public) {
-                #[cfg(feature = "p256")]
-                (Ec::NistP256, Epk::NistP256(public)) => Ekp::NistP256 {
-                    public: *public,
-                    private: p256::SecretKey::from_slice(e_bytes)
-                        .map_err(|_| Error::Crypto)?
-                        .into(),
-                },
-                #[cfg(feature = "p384")]
-                (Ec::NistP384, Epk::NistP384(public)) => Ekp::NistP384 {
-                    public: *public,
-                    private: p384::SecretKey::from_slice(e_bytes)
-                        .map_err(|_| Error::Crypto)?
-                        .into(),
-                },
-                #[cfg(feature = "p521")]
-                (Ec::NistP521, Epk::NistP521(public)) => Ekp::NistP521 {
-                    public: *public,
-                    private: p521::SecretKey::from_slice(e_bytes)
-                        .map_err(|_| Error::Crypto)?
-                        .into(),
-                },
-                _ => return Err(Error::Crypto),
-            };
-            Ok(keypair.into())
+            Ok(EcdsaKeypair::decode_private(*public, reader)?.into())
         }
         _ => Err(algorithm.unsupported_error()),
     }
@@ -666,6 +635,43 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "p256")]
+    fn ecdsa_rejects_mismatched_components() {
+        let public =
+            PublicKey::from_openssh(include_str!("../tests/examples/id_ecdsa_p256.pub")).unwrap();
+        let algorithm = public.algorithm();
+        let mut encoded = Vec::new();
+        crate::private::EcdsaPrivateKey::<32>::from([42; 32])
+            .encode(&mut encoded)
+            .unwrap();
+        assert_eq!(
+            decode_private_key_as(
+                &mut Decoder::from_bytes(&encoded).unwrap(),
+                public,
+                algorithm,
+            ),
+            Err(Error::PublicKey)
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "ed25519")]
+    fn ed25519_rejects_mismatched_components() {
+        let private = Ed25519PrivateKey::from_bytes(&[42; 32]);
+        let public = crate::public::Ed25519PublicKey::from(&private);
+        let mut encoded = Vec::new();
+        [7u8; 32].as_slice().encode(&mut encoded).unwrap();
+        assert_eq!(
+            decode_private_key_as(
+                &mut Decoder::from_bytes(&encoded).unwrap(),
+                PublicKey::new(public.into(), ""),
+                Algorithm::Ed25519,
+            ),
+            Err(Error::Crypto)
+        );
+    }
+
+    #[test]
     #[cfg(feature = "ed25519")]
     fn ed25519_seed_is_not_an_mpint() {
         // Cover both a set sign bit and leading zeros that mpint decoding would strip.
@@ -682,7 +688,7 @@ mod tests {
                 Algorithm::Ed25519,
             )
             .unwrap();
-            assert_eq!(key.ed25519().unwrap().private.as_ref(), &bytes);
+            assert_eq!(key.ed25519().unwrap().private().as_ref(), &bytes);
         }
     }
 }

@@ -321,7 +321,7 @@ impl KeypairData {
             Self::Dsa(dsa) => dsa.private().as_bytes(),
             #[cfg(feature = "ecdsa")]
             Self::Ecdsa(ecdsa) => ecdsa.private_key_bytes(),
-            Self::Ed25519(ed25519) => ed25519.private.as_ref(),
+            Self::Ed25519(ed25519) => ed25519.private().as_ref(),
             #[cfg(feature = "alloc")]
             Self::Encrypted(ciphertext) => ciphertext.as_ref(),
             #[cfg(feature = "alloc")]

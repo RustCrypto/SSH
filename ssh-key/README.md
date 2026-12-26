@@ -98,6 +98,22 @@ The "Feature" column lists the name of `ssh-key` crate features which can
 be enabled to provide full support for the "Keygen", "Sign", and "Verify"
 functionality for a particular SSH key algorithm.
 
+### Ed25519 and ECDSA keypairs
+
+In 0.8, use `pair.public()` to borrow either public key. For Ed25519, use
+`pair.private()` to borrow the private seed. For ECDSA, match on
+`pair.public()` to access the curve-specific SEC1 point and use
+`pair.private_key_bytes()` for the fixed-width, big-endian scalar.
+
+To import separate components, use `Ed25519Keypair::new(public, private)`
+or `EcdsaKeypair::new(public, scalar_bytes)`. Enable `ed25519`, `p256`,
+`p384`, or `p521` to check that the public key matches the private key
+for that algorithm. Parsing alone cannot establish that they match.
+
+Import `ssh_key::Generate` and use `Ed25519Keypair::generate_from_rng(&mut rng)`
+or `Ed25519Keypair::try_generate_from_rng(&mut rng)?`. ECDSA generation
+still takes the curve as an argument to `EcdsaKeypair::random`.
+
 ### ML-DSA
 
 Enable `mldsa-standalone` for `Algorithm::MlDsa44`, `Algorithm::MlDsa65`, and

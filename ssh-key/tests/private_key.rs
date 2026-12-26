@@ -17,6 +17,37 @@ mod common;
 #[cfg(all(feature = "sha2", feature = "std"))]
 use std::{io, process};
 
+#[test]
+fn ed25519_keypair_components() {
+    use ssh_key::{
+        encoding::{Decode, Decoder, Encode},
+        private::Ed25519Keypair,
+    };
+
+    let key = PrivateKey::from_openssh(include_str!("examples/id_ed25519")).unwrap();
+    let pair = key.key_data().ed25519().unwrap();
+    let private = pair.private().clone();
+    let mut public = *pair.public();
+    assert_eq!(Ed25519Keypair::new(public, private.clone()).unwrap(), *pair);
+
+    // Parsing-only builds cannot derive the public key from the seed.
+    public.0[0] ^= 1;
+    let result = Ed25519Keypair::new(public, private);
+    #[cfg(feature = "ed25519")]
+    assert_eq!(result, Err(ssh_key::Error::Crypto));
+    #[cfg(not(feature = "ed25519"))]
+    assert_eq!(result.unwrap().public(), &public);
+
+    // OpenSSH repeats the public key. The copies must agree in every build.
+    let mut encoded = vec![0; pair.encoded_len().unwrap()];
+    pair.encode(&mut encoded.as_mut_slice()).unwrap();
+    encoded[4] ^= 1;
+    assert_eq!(
+        Ed25519Keypair::decode(&mut Decoder::from_bytes(&encoded).unwrap()),
+        Err(ssh_key::Error::Crypto)
+    );
+}
+
 /// DSA OpenSSH-formatted public key
 #[cfg(feature = "alloc")]
 const OPENSSH_DSA_EXAMPLE: &str = include_str!("examples/id_dsa_1024");
@@ -358,7 +389,7 @@ fn validate_ed25519(key: PrivateKey) {
     let ed25519_keypair = key.key_data().ed25519().unwrap();
     #[cfg(feature = "ed25519")]
     {
-        let native = ed25519_dalek::SigningKey::try_from(ed25519_keypair.clone()).unwrap();
+        let native = ed25519_dalek::SigningKey::from(ed25519_keypair.clone());
         check_native_public(
             ssh_key::public::Ed25519PublicKey::from(native.verifying_key()),
             include_str!("examples/id_ed25519.pub"),
@@ -368,11 +399,11 @@ fn validate_ed25519(key: PrivateKey) {
     }
     assert_eq!(
         &hex!("b33eaef37ea2df7caa010defdea34e241f65f1b529a4f43ed14327f5c54aab62"),
-        ed25519_keypair.public.as_ref(),
+        ed25519_keypair.public().as_ref(),
     );
     assert_eq!(
         &hex!("b606c222d10c16dae16c70a4d45173472ec617e05c656920d26e56c08fb591ed"),
-        ed25519_keypair.private.as_ref(),
+        ed25519_keypair.private().as_ref(),
     );
 
     #[cfg(feature = "alloc")]

@@ -6,10 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 0.8.0-pre (unreleased)
 ### Added
-- Re-export `Generate` with the `rand_core` feature. Both composite private
-  keys and keypairs, as well as `Ed25519PrivateKey`, implement it.
+- Re-export `Generate` with the `rand_core` feature. Ed25519 and both
+  composites implement it for private keys and keypairs.
+- Implement `AsRef` and `signature::KeypairRef` for `Ed25519Keypair` and
+  `EcdsaKeypair`.
 
 ### Changed
+- Construct `Ed25519Keypair` and `EcdsaKeypair` with `new` and borrow their
+  public keys with `public()`. Use `private()` for Ed25519 or
+  `private_key_bytes()` for ECDSA. Match the curve on `EcdsaPublicKey`.
+- Check that imported keys match when the corresponding algorithm is
+  enabled, including PuTTY imports. Converting an Ed25519 keypair to
+  `ed25519_dalek::SigningKey` now uses `From`.
 - `MlDsa44Ed25519PrivateKey::{from_bytes, public_key}` and
   `MlDsa44Ed25519Keypair::from_seed` now return their values directly.
   Access the keypair's private fields through `public()` and `private()`.
@@ -26,7 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Require `ssh-encoding` v0.4.3.
 
 ### Removed
-- Replace the composite `random` methods with `Generate::generate_from_rng`
+- Remove `LowerHex` and `UpperHex` for Ed25519 and ECDSA private keys.
+- Replace Ed25519 and composite `random` methods with `Generate::generate_from_rng`
   or `Generate::try_generate_from_rng`. The latter preserves the RNG's error.
 - Replace `certificate::OptionsMap` with `Options<'_>` and `OptionData<'_>`.
   Lookup is linear. Iterate once to check multiple entries.

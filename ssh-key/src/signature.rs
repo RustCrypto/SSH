@@ -29,10 +29,7 @@ use {
 
 #[cfg(any(feature = "p256", feature = "p384", feature = "p521"))]
 use {
-    crate::{
-        private::{EcdsaKeypair, EcdsaPrivateKey},
-        public::EcdsaPublicKey,
-    },
+    crate::{private::EcdsaPrivateKey, public::EcdsaPublicKey},
     encoding::MpintRef,
 };
 
@@ -540,7 +537,7 @@ impl TryFrom<&Signature> for ed25519_dalek::Signature {
 #[cfg(feature = "ed25519")]
 impl Signer<Signature> for Ed25519Keypair {
     fn try_sign(&self, message: &[u8]) -> signature::Result<Signature> {
-        let signature = ed25519_dalek::SigningKey::try_from(self)?.sign(message);
+        let signature = ed25519_dalek::SigningKey::from(self).sign(message);
 
         Ok(Signature::new(
             Algorithm::Ed25519,
@@ -731,22 +728,6 @@ impl TryFrom<&Signature> for p521::ecdsa::Signature {
                 Ok(p521::ecdsa::Signature::from_scalars(r, s)?)
             }
             _ => Err(signature.algorithm.clone().unsupported_error()),
-        }
-    }
-}
-
-#[cfg(any(feature = "p256", feature = "p384", feature = "p521"))]
-impl Signer<Signature> for EcdsaKeypair {
-    fn try_sign(&self, message: &[u8]) -> signature::Result<Signature> {
-        match self {
-            #[cfg(feature = "p256")]
-            Self::NistP256 { private, .. } => private.try_sign(message),
-            #[cfg(feature = "p384")]
-            Self::NistP384 { private, .. } => private.try_sign(message),
-            #[cfg(feature = "p521")]
-            Self::NistP521 { private, .. } => private.try_sign(message),
-            #[cfg(not(all(feature = "p256", feature = "p384", feature = "p521")))]
-            _ => Err(self.algorithm().unsupported_error().into()),
         }
     }
 }
@@ -1090,7 +1071,7 @@ mod tests {
     fn sign_and_verify_ed25519() {
         let keypair = Ed25519Keypair::from_seed(&[42; 32]);
         let signature = keypair.sign(EXAMPLE_MSG);
-        assert!(keypair.public.verify(EXAMPLE_MSG, &signature).is_ok());
+        assert!(keypair.public().verify(EXAMPLE_MSG, &signature).is_ok());
     }
 
     #[cfg(all(feature = "mldsa", feature = "ed25519"))]
