@@ -123,34 +123,29 @@ pub struct Signature {
 }
 
 impl Signature {
-    /// Create a new signature with the given algorithm and raw signature data.
+    /// Create a signature by copying the raw, algorithm-specific bytes.
     ///
-    /// See specifications in toplevel [`Signature`] documentation for how to
-    /// format the raw signature data for a given algorithm.
-    ///
-    /// # Errors
-    /// Returns [`Error::Encoding`] if the signature is not the correct length.
-    #[cfg(feature = "alloc")]
-    pub fn new(algorithm: Algorithm, data: impl Into<Vec<u8>>) -> Result<Self> {
-        Self::from_data(algorithm, data.into())
-    }
-
-    /// Create a signature from algorithm-specific raw bytes.
+    /// Pass the bytes returned by [`Self::as_bytes`]. For a complete SSH
+    /// signature including the algorithm identifier, use [`Self::try_from`].
     ///
     /// # Errors
-    /// Returns [`Error::Encoding`] if the bytes are malformed or exceed inline capacity.
-    #[cfg(not(feature = "alloc"))]
+    /// Returns an error if the encoding is malformed or the bytes do not fit
+    /// in the available storage.
     pub fn new(algorithm: Algorithm, data: &[u8]) -> Result<Self> {
         Self::new_with(algorithm, data.len(), |writer| writer.write(data))
     }
 
+    /// Create a signature from the same raw bytes as [`Self::new`], taking
+    /// ownership of the vector without copying its contents.
+    ///
+    /// # Errors
+    /// Returns an error if the encoding is malformed.
+    #[cfg(feature = "alloc")]
+    pub fn from_vec(algorithm: Algorithm, data: Vec<u8>) -> Result<Self> {
+        Self::from_data(algorithm, data)
+    }
+
     /// Write the raw signature directly into its final storage.
-    #[cfg(any(
-        feature = "mldsa",
-        feature = "p256",
-        feature = "p384",
-        feature = "p521"
-    ))]
     pub(crate) fn new_with(
         algorithm: Algorithm,
         capacity: usize,
@@ -450,10 +445,7 @@ impl Signer<Signature> for DsaKeypair {
 
         debug_assert_eq!(data.len(), DSA_SIGNATURE_SIZE);
 
-        Ok(Signature {
-            algorithm: Algorithm::Dsa,
-            data,
-        })
+        Ok(Signature::from_vec(Algorithm::Dsa, data)?)
     }
 }
 
@@ -539,10 +531,7 @@ impl Signer<Signature> for Ed25519Keypair {
     fn try_sign(&self, message: &[u8]) -> signature::Result<Signature> {
         let signature = ed25519_dalek::SigningKey::from(self).sign(message);
 
-        Ok(Signature::new(
-            Algorithm::Ed25519,
-            &signature.to_bytes()[..],
-        )?)
+        Ok(Signature::new(Algorithm::Ed25519, &signature.to_bytes())?)
     }
 }
 
@@ -783,10 +772,10 @@ impl Signer<Signature> for (&RsaKeypair, Option<HashAlg>) {
         }
         .map_err(|_| signature::Error::new())?;
 
-        Ok(Signature {
-            algorithm: Algorithm::Rsa { hash: self.1 },
-            data: data.to_vec(),
-        })
+        Ok(Signature::from_vec(
+            Algorithm::Rsa { hash: self.1 },
+            data.to_vec(),
+        )?)
     }
 }
 

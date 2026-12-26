@@ -198,9 +198,7 @@ impl MlDsaKeypair {
     ) -> signature::Result<Signature> {
         let key = ml_dsa::SigningKey::<P>::from_seed(&self.seed);
         let bytes = sign(key.expanded_key())?.encode();
-        Ok(Signature::new_with(self.algorithm(), bytes.len(), |out| {
-            out.write(&bytes)
-        })?)
+        Ok(Signature::new(self.algorithm(), &bytes)?)
     }
 }
 
