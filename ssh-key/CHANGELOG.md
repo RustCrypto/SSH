@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `EcdsaKeypair`.
 
 ### Changed
+- `Certificate::comment()` now returns `&Comment`, matching `PublicKey` and
+  `PrivateKey`. Use `cert.comment().as_str_lossy()` for the previous behavior.
 - Construct `Ed25519Keypair` and `EcdsaKeypair` with `new` and borrow their
   public keys with `public()`. Use `private()` for Ed25519 or
   `private_key_bytes()` for ECDSA. Match the curve on `EcdsaPublicKey`.

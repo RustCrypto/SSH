@@ -70,6 +70,7 @@ const EXPIRED_TIMESTAMP: u64 = 2500000000;
 // All views borrow directly from their certificate.
 const _: () = {
     use ssh_key::certificate::{Options, Principals};
+    let _: fn(&Certificate) -> &ssh_key::Comment = Certificate::comment;
     let _: fn(&Certificate) -> Principals<'_> = Certificate::valid_principals;
     let _: fn(&Certificate) -> Options<'_> = Certificate::critical_options;
     let _: fn(&Certificate) -> Options<'_> = Certificate::extensions;
@@ -287,7 +288,7 @@ fn decode_dsa_openssh() {
         dsa_key.y().as_bytes(),
     );
 
-    assert_eq!("user@example.com", cert.comment());
+    assert_eq!(b"user@example.com", cert.comment().as_bytes());
 }
 
 #[cfg(feature = "ecdsa")]
@@ -311,7 +312,7 @@ fn decode_ecdsa_p256_openssh() {
         ecdsa_key.as_ref(),
     );
 
-    assert_eq!("user@example.com", cert.comment());
+    assert_eq!(b"user@example.com", cert.comment().as_bytes());
 }
 
 #[test]
@@ -324,7 +325,7 @@ fn decode_ed25519_openssh() {
         cert.public_key().ed25519().unwrap().as_ref(),
     );
 
-    assert_eq!("user@example.com", cert.comment());
+    assert_eq!(b"user@example.com", cert.comment().as_bytes());
     assert_eq!(cert.valid_principals().len(), 1);
     assert_eq!(cert.valid_principals().get(0), Some("host.example.com"));
 }
@@ -379,7 +380,7 @@ fn decode_rsa_4096_openssh() {
         rsa_key.n().as_bytes(),
     );
 
-    assert_eq!("user@example.com", cert.comment());
+    assert_eq!(b"user@example.com", cert.comment().as_bytes());
 }
 
 #[cfg(feature = "ecdsa")]
@@ -401,7 +402,7 @@ fn decode_sk_ecdsa_p256_openssh() {
     );
 
     assert_eq!("ssh:", ecdsa_key.application());
-    assert_eq!("user@example.com", cert.comment());
+    assert_eq!(b"user@example.com", cert.comment().as_bytes());
 }
 
 #[test]
@@ -417,7 +418,7 @@ fn decode_sk_ed25519_openssh() {
     );
 
     assert_eq!("ssh:", ed25519_key.application());
-    assert_eq!("user@example.com", cert.comment());
+    assert_eq!(b"user@example.com", cert.comment().as_bytes());
 }
 
 #[test]
@@ -443,6 +444,21 @@ fn encode_ed25519_openssh() {
 }
 
 #[test]
+fn non_utf8_comment() {
+    const COMMENT: &[u8] = b"user@example.com\xffsuffix";
+    let mut cert = Certificate::from_openssh(ED25519_CERT_EXAMPLE).unwrap();
+    let bytes = cert.to_bytes().unwrap();
+    cert.set_comment(COMMENT);
+
+    assert_eq!(cert.comment().as_bytes(), COMMENT);
+    assert!(cert.comment().as_str().is_err());
+    assert_eq!(cert.to_openssh().unwrap(), ED25519_CERT_EXAMPLE.trim_end());
+    assert_eq!(cert.to_bytes().unwrap(), bytes);
+    let decoded = Certificate::from_bytes(&bytes).unwrap();
+    assert!(decoded.comment().is_empty());
+}
+
+#[test]
 fn encode_rsa_4096_openssh() {
     let cert = Certificate::from_str(RSA_4096_CERT_EXAMPLE).unwrap();
     assert_eq!(
@@ -463,7 +479,7 @@ fn decode_keydata(certificate_str: &str) {
     // Convert KeyData to Certificate and override comment from
     // OpenSSH encapsulation format so input and output match
     let mut cert_decoded = key_data.into_certificate().unwrap();
-    cert_decoded.set_comment(cert.comment());
+    cert_decoded.set_comment(cert.comment().clone());
 
     // Write Certificate to OpenSSH format and compare to input
     assert_eq!(
