@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `EcdsaKeypair`.
 
 ### Changed
+- `Signature::new` now takes `&[u8]` with or without `alloc`. To pass an
+  owned `Vec<u8>` without copying, use `Signature::from_vec` with `alloc`.
 - `Certificate::comment()` now returns `&Comment`, matching `PublicKey` and
   `PrivateKey`. Use `cert.comment().as_str_lossy()` for the previous behavior.
 - Construct `Ed25519Keypair` and `EcdsaKeypair` with `new` and borrow their
