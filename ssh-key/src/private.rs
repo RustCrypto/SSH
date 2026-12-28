@@ -381,7 +381,7 @@ impl PrivateKey {
     ///
     /// These signatures can be produced using `ssh-keygen -Y sign`.
     ///
-    /// For more information, see [`PrivateKey::sign`].
+    #[cfg_attr(feature = "sha2", doc = "See also [`Self::sign`].")]
     ///
     /// # Errors
     /// Propagates errors from [`SshSig::sign_digest`].
@@ -398,7 +398,7 @@ impl PrivateKey {
     ///
     /// These signatures can be produced using `ssh-keygen -Y sign`.
     ///
-    /// For more information, see [`PrivateKey::sign`].
+    #[cfg_attr(feature = "sha2", doc = "See also [`Self::sign`].")]
     ///
     /// # Errors
     /// Propagates errors from [`SshSig::sign_prehash`].

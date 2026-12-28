@@ -80,8 +80,9 @@ const MAX_PRINCIPALS: usize = 256;
 /// - Certificate type matches the intended role (user or host)
 /// - All critical options are recognized, valid, and enforced.
 ///
-/// The [`Certificate::validate`] and [`Certificate::validate_at`] methods can be used to validate a
-/// certificate.
+/// With `sha2`, `validate_at` checks the issuer, signature, and validity window.
+/// With `sha2` and `std`, `validate` performs the same checks using the system clock.
+/// The application must check the principal, role, and critical options.
 ///
 /// ## Example
 ///
@@ -133,8 +134,7 @@ const MAX_PRINCIPALS: usize = 256;
 ///
 /// # `serde` support
 ///
-/// When the `serde` feature of this crate is enabled, this type receives impls of
-/// [`Deserialize`][`serde::Deserialize`] and [`Serialize`][`serde::Serialize`].
+/// Enable `serde` to serialize and deserialize certificates.
 ///
 /// The serialization uses a binary encoding with binary formats like bincode and CBOR, and the
 /// OpenSSH string serialization when used with human-readable formats like JSON and TOML.

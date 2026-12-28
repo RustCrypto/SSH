@@ -51,7 +51,7 @@ use {
     encoding::{Encode, digest::Digest},
 };
 
-#[cfg(all(feature = "alloc", feature = "serde"))]
+#[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize, de, ser};
 
 #[cfg(feature = "sha2")]
@@ -80,26 +80,25 @@ use crate::PrivateKey;
 ///
 /// 1. Algorithm identifier (in this example `ssh-ed25519`)
 /// 2. Key data encoded as Base64
-/// 3. [`Comment`] (optional): arbitrary label describing a key. Usually an email address
+/// 3. Optional comment, typically an email address. Retained only with `alloc`.
 ///
-/// The [`PublicKey::from_openssh`] and [`PublicKey::to_openssh`] methods can be
-/// used to decode/encode public keys, or alternatively, the [`FromStr`] and
-/// [`ToString`] impls.
+/// Parse a key with [`PublicKey::from_openssh`] or [`FromStr`]. Write it into
+/// a caller-provided buffer with [`PublicKey::encode_openssh`].
+#[cfg_attr(
+    feature = "alloc",
+    doc = "Use [`PublicKey::to_openssh`] or [`ToString`] to allocate a string."
+)]
 ///
 /// # `serde` support
 ///
-/// When the `serde` feature of this crate is enabled, this type receives impls
-/// of [`Deserialize`][`serde::Deserialize`] and [`Serialize`][`serde::Serialize`].
+/// Enable `serde` to serialize and deserialize public keys.
 ///
 /// The serialization uses a binary encoding with binary formats like bincode
 /// and CBOR, and the OpenSSH string serialization when used with
 /// human-readable formats like JSON and TOML.
 ///
-/// Note that since the `comment` is an artifact on the string serialization of
-/// a public key, it will be implicitly dropped when encoding as a binary
-/// format. To ensure it's always preserved even when using binary formats, you
-/// will first need to convert the [`PublicKey`] to a string using e.g.
-/// [`PublicKey::to_openssh`].
+/// Binary serialization omits the comment. To preserve a UTF-8 comment,
+/// serialize the OpenSSH text instead.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct PublicKey {
     /// Key data.
@@ -118,7 +117,7 @@ pub struct PublicKey {
 impl PublicKey {
     /// Create a new public key with the given comment.
     ///
-    /// On `no_std` platforms, use `PublicKey::from(key_data)` instead.
+    /// Without `alloc`, use `PublicKey::from(key_data)` instead.
     #[cfg(feature = "alloc")]
     pub fn new(key_data: KeyData, comment: impl Into<Comment>) -> Self {
         Self {
@@ -271,7 +270,7 @@ impl PublicKey {
 
     /// Verify the [`SshSig`] signature is valid the given message [`Digest`] using this public key.
     ///
-    /// See [`PublicKey::verify`] for more information.
+    #[cfg_attr(feature = "sha2", doc = "See also [`Self::verify`].")]
     ///
     /// # Errors
     /// - Returns [`Error::PublicKey`] if this key does not match the one in the signature.
@@ -294,7 +293,7 @@ impl PublicKey {
     /// Verify the [`SshSig`] signature matches the given prehashed message digest using this
     /// public key.
     ///
-    /// See [`PublicKey::verify`] for more information.
+    #[cfg_attr(feature = "sha2", doc = "See also [`Self::verify`].")]
     ///
     /// # Errors
     /// - Returns [`Error::PublicKey`] if this key does not match the one in the signature.
@@ -515,7 +514,7 @@ impl ToString for PublicKey {
     }
 }
 
-#[cfg(all(feature = "alloc", feature = "serde"))]
+#[cfg(feature = "serde")]
 impl<'de> Deserialize<'de> for PublicKey {
     fn deserialize<D>(deserializer: D) -> core::result::Result<Self, D::Error>
     where
@@ -531,7 +530,7 @@ impl<'de> Deserialize<'de> for PublicKey {
     }
 }
 
-#[cfg(all(feature = "alloc", feature = "serde"))]
+#[cfg(feature = "serde")]
 impl Serialize for PublicKey {
     fn serialize<S>(&self, serializer: S) -> core::result::Result<S::Ok, S::Error>
     where

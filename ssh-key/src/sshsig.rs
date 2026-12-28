@@ -32,7 +32,11 @@ use serde::{Deserialize, Serialize, de, ser};
 ///
 /// # Usage
 ///
-/// See [`PrivateKey::sign`] and [`PublicKey::verify`] for usage information.
+/// Use [`PrivateKey::sign_prehash`] and [`PublicKey::verify_prehash`] with a precomputed hash.
+#[cfg_attr(
+    feature = "sha2",
+    doc = "For messages, see [`PrivateKey::sign`] and [`PublicKey::verify`]."
+)]
 ///
 /// [PROTOCOL.sshsig]: https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.sshsig?annotate=HEAD
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -106,7 +106,8 @@ pub type Tag = Array<u8, U16>;
 ///
 /// † The construction called "ChaCha20Poly1305" as used by OpenSSH is different from other
 /// constructions with that name including the one defined in RFC8439 and the one found in NaCl
-/// variants like libsodium. See [`ChaCha20Poly1305`] for more information.
+/// variants like libsodium.
+#[cfg_attr(feature = "chacha20poly1305", doc = "See also [`ChaCha20Poly1305`].")]
 ///
 /// [RFC4253 § 6.3]: https://datatracker.ietf.org/doc/html/rfc4253#section-6.3
 /// [RFC4344]: https://datatracker.ietf.org/doc/html/rfc4344

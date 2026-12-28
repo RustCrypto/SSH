@@ -10,11 +10,14 @@
 //!
 //! The main types provided by this library are:
 //!
-//! - [`Certificate`]: OpenSSH certificates
 //! - [`Fingerprint`]: public key fingerprints (i.e. hashes)
 //! - [`PrivateKey`]: SSH private keys (i.e. digital signature keys)
 //! - [`PublicKey`]: SSH public keys (i.e. signature verification keys)
-//! - [`SshSig`]: signatures with SSH keys ala `ssh-keygen -Y sign`/`ssh-keygen -Y verify`
+#![cfg_attr(feature = "alloc", doc = "- [`Certificate`]: OpenSSH certificates")]
+#![cfg_attr(
+    feature = "alloc",
+    doc = "- [`SshSig`]: signatures for `ssh-keygen -Y sign` and `ssh-keygen -Y verify`"
+)]
 //!
 //! ### Parsing OpenSSH Public Keys
 //!
@@ -109,9 +112,8 @@
 //!
 //! ## `serde` support
 //!
-//! When the `serde` feature of this crate is enabled, the [`Certificate`], [`Fingerprint`], and
-//! [`PublicKey`] types receive impls of `serde`'s [`Deserialize`][`serde::Deserialize`] and
-//! [`Serialize`][`serde::Serialize`] traits.
+//! Enable `serde` to serialize and deserialize [`Fingerprint`], [`PublicKey`],
+//! `Certificate`, and `SshSig`. This feature enables `alloc` and works without `std`.
 //!
 //! Serializing/deserializing [`PrivateKey`] using `serde` is presently unsupported.
 

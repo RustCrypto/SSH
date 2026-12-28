@@ -202,10 +202,10 @@ impl Algorithm {
     /// - `ssh-mldsa44-ed25519`
     /// - `ssh-mldsa87-p384`
     ///
-    /// Any other algorithms are mapped to the [`Algorithm::Other`] variant.
+    /// With `alloc`, valid custom algorithm names map to `Algorithm::Other`.
     ///
     /// # Errors
-    /// Returns [`Error::Encoding`] in the event the algorithm name is not known.
+    /// Returns [`Error::Encoding`] for an invalid name or an unknown name without `alloc`.
     pub fn new(id: &str) -> Result<Self> {
         Ok(id.parse()?)
     }
@@ -230,12 +230,13 @@ impl Algorithm {
     /// - `ssh-mldsa44-ed25519-cert`
     /// - `ssh-mldsa87-p384-cert`
     ///
-    /// Any other algorithms are mapped to the [`Algorithm::Other`] variant.
+    /// With `alloc`, valid custom certificate names map to `Algorithm::Other`.
     ///
     /// [draft-ietf-sshm-cert]: https://www.ietf.org/archive/id/draft-ietf-sshm-cert-01.html
     ///
     /// # Errors
-    /// Returns [`Error::AlgorithmUnknown`] in the event the algorithm is not known.
+    /// Returns [`Error::AlgorithmUnknown`] for unknown names without `alloc`,
+    /// or [`Error::Encoding`] for invalid custom names with `alloc`.
     pub fn new_certificate(id: &str) -> Result<Self> {
         match id {
             CERT_DSA => Ok(Algorithm::Dsa),
