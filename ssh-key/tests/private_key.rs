@@ -18,6 +18,34 @@ mod common;
 use std::{io, process};
 
 #[test]
+fn decode_as_after_algorithm() -> ssh_key::Result<()> {
+    use ssh_key::{
+        encoding::{CheckedSum, Decode, Decoder, Encode},
+        private::KeypairData,
+        public::KeyData,
+    };
+
+    let key = PrivateKey::from_openssh(OPENSSH_ED25519_EXAMPLE)?;
+    let pair = key.key_data();
+    let public = key.public_key().key_data();
+
+    // Each decoder must stop before the next field, even without `alloc`.
+    let len = [public.encoded_len()?, pair.encoded_len()?].checked_sum()?;
+    let mut bytes = vec![0; len];
+    let mut out = bytes.as_mut_slice();
+    public.encode(&mut out)?;
+    pair.encode(&mut out)?;
+
+    let mut reader = Decoder::from_bytes(&bytes)?;
+    let algorithm = Algorithm::decode(&mut reader)?;
+    assert_eq!(KeyData::decode_as(algorithm, &mut reader)?, *public);
+    let algorithm = Algorithm::decode(&mut reader)?;
+    assert_eq!(KeypairData::decode_as(algorithm, &mut reader)?, *pair);
+    reader.finish(())?;
+    Ok(())
+}
+
+#[test]
 fn ed25519_keypair_components() {
     use ssh_key::{
         encoding::{Decode, Decoder, Encode},
@@ -631,11 +659,13 @@ fn decode_security_key_private_fields() {
         public::KeyData,
     };
 
-    for fixture in [
+    let fixtures = [
         include_str!("examples/id_sk_ed25519.pub"),
         #[cfg(feature = "ecdsa")]
         include_str!("examples/id_sk_ecdsa_p256.pub"),
-    ] {
+    ];
+
+    for fixture in fixtures {
         let public = PublicKey::from_openssh(fixture).unwrap();
         let mut bytes = public.to_bytes().unwrap();
         0x05u8.encode(&mut bytes).unwrap();
@@ -662,7 +692,8 @@ fn decode_security_key_private_fields() {
         b"reserved".as_slice().encode(&mut bytes).unwrap();
 
         let mut reader = Decoder::from_bytes(&bytes).unwrap();
-        let keypair = KeypairData::decode(&mut reader).unwrap();
+        let algorithm = Algorithm::decode(&mut reader).unwrap();
+        let keypair = KeypairData::decode_as(algorithm, &mut reader).unwrap();
         let (flags, key_handle) = match &keypair {
             KeypairData::SkEd25519(sk) => (sk.flags(), sk.key_handle()),
             #[cfg(feature = "ecdsa")]

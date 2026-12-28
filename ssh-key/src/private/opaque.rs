@@ -48,8 +48,8 @@ impl OpaqueKeypair {
 
     /// Decode [`OpaqueKeypair`] for the specified algorithm.
     pub(super) fn decode_as(
-        reader: &mut Decoder<impl Reader>,
         algorithm: Algorithm,
+        reader: &mut Decoder<impl Reader>,
     ) -> Result<Self> {
         let key = OpaqueKeypairBytes::decode(reader)?;
         let public = OpaquePublicKey {

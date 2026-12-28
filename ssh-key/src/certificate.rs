@@ -614,13 +614,13 @@ impl Certificate {
     /// # Errors
     /// - Returns [`Error::Encoding`] in the event of an encoding error.
     /// - Returns [`Error::CertificateFieldInvalid`] if a certificate field is invalid.
-    pub fn decode_as(reader: &mut Decoder<impl Reader>, algorithm: Algorithm) -> Result<Self> {
-        Self::decode_inner(reader, Some(algorithm))
+    pub fn decode_as(algorithm: Algorithm, reader: &mut Decoder<impl Reader>) -> Result<Self> {
+        Self::decode_inner(Some(algorithm), reader)
     }
 
     fn decode_inner(
-        reader: &mut Decoder<impl Reader>,
         algorithm: Option<Algorithm>,
+        reader: &mut Decoder<impl Reader>,
     ) -> Result<Self> {
         let mut source = reader.clone();
         let mut tbs = Vec::new();
@@ -644,7 +644,7 @@ impl Certificate {
         let nonce = position(reader)?;
         reader.drain_prefixed()?;
         let nonce_end = position(reader)?;
-        let public_key = KeyData::decode_as(reader, algorithm.clone())?;
+        let public_key = KeyData::decode_as(algorithm.clone(), reader)?;
         let serial = u64::decode(reader)?;
         let cert_type = CertType::decode(reader)?;
         let key_id = position(reader)?;
@@ -739,7 +739,7 @@ fn decode_signature_key(reader: &mut Decoder<impl Reader>) -> Result<KeyData> {
             return Err(Field::SignatureKey.invalid_error());
         }
 
-        KeyData::decode_as(reader, algorithm)
+        KeyData::decode_as(algorithm, reader)
     })
 }
 
@@ -747,7 +747,7 @@ impl Decode for Certificate {
     type Error = Error;
 
     fn decode(reader: &mut Decoder<impl Reader>) -> Result<Self> {
-        Self::decode_inner(reader, None)
+        Self::decode_inner(None, reader)
     }
 }
 
