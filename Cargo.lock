@@ -900,7 +900,7 @@ dependencies = [
 
 [[package]]
 name = "ssh-derive"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -909,7 +909,7 @@ dependencies = [
 
 [[package]]
 name = "ssh-encoding"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "base64ct",
  "bytes",

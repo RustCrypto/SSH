@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.4.3 (2026-12-28)
+### Added
+- Use `#[ssh(skip)]` to omit a field from the wire format. By default,
+  decoding initializes skipped fields with `Default::default()` ([#712]).
+- Use `#[ssh(try_new = Self::new)]` to decode a struct through a fallible
+  constructor. It receives only the wire fields, in declaration order,
+  and can validate them or compute skipped fields ([#712]).
+
+[#712]: https://github.com/RustCrypto/SSH/pull/712
+
 ## 0.4.2 (2026-12-16)
 ### Added
 - Derive `Encode` and `Decode` for enums with `#[ssh(tag = "string")]`. Each variant
