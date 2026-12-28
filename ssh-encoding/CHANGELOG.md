@@ -4,7 +4,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 0.4.3 (unreleased)
+## 0.4.4 (2026-12-28)
+### Added
+- With the `derive` feature, use `#[ssh(skip)]` for fields omitted from the
+  wire format and `#[ssh(try_new = Self::new)]` to decode a struct through
+  a fallible constructor ([#712]).
+
+### Changed
+- The `derive` feature now requires `ssh-derive` v0.4.3.
+
+[#712]: https://github.com/RustCrypto/SSH/pull/712
+
+## 0.4.3 (2026-12-22)
 ### Added
 - Borrow bytes, binary SSH strings, and UTF-8 SSH strings directly from
   slice-backed decoders with `read_slice`, `read_string_bytes_ref`, and
