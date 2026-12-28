@@ -315,13 +315,13 @@ impl KeyData {
         matches!(self, Self::Certificate(_))
     }
 
-    /// Decode [`KeyData`] for the specified algorithm.
+    /// Decode [`KeyData`] after reading the algorithm identifier.
     ///
     /// # Errors
     /// - Returns [`Error::AlgorithmUnknown`] if the provided `algorithm` is unknown or unsupported
     ///   by this library.
     /// - Returns [`Error::Encoding`] in the event of an encoding error.
-    pub fn decode_as(reader: &mut Decoder<impl Reader>, algorithm: Algorithm) -> Result<Self> {
+    pub fn decode_as(algorithm: Algorithm, reader: &mut Decoder<impl Reader>) -> Result<Self> {
         match algorithm {
             #[cfg(feature = "alloc")]
             Algorithm::Dsa => DsaPublicKey::decode(reader).map(Self::Dsa),
@@ -352,22 +352,24 @@ impl KeyData {
             }
             Algorithm::SkEd25519 => SkEd25519::decode(reader).map(Self::SkEd25519),
             #[cfg(feature = "alloc")]
-            Algorithm::Other(_) => OpaquePublicKey::decode_as(reader, algorithm).map(Self::Other),
+            Algorithm::Other(_) => OpaquePublicKey::decode_as(algorithm, reader).map(Self::Other),
             #[allow(unreachable_patterns)]
             _ => Err(Error::AlgorithmUnknown),
         }
     }
 
-    /// Decode [`KeyData`] as a certificate with the specified algorithm.
+    /// Decode a certificate after reading its algorithm identifier.
+    ///
+    /// Pass the subject key algorithm returned by [`Algorithm::new_certificate`].
     ///
     /// # Errors
     /// Propagates errors from [`Certificate::decode_as`].
     #[cfg(feature = "alloc")]
     pub fn decode_as_certificate(
-        reader: &mut Decoder<impl Reader>,
         algorithm: Algorithm,
+        reader: &mut Decoder<impl Reader>,
     ) -> Result<Self> {
-        Certificate::decode_as(reader, algorithm).map(|cert| Self::Certificate(Box::new(cert)))
+        Certificate::decode_as(algorithm, reader).map(|cert| Self::Certificate(Box::new(cert)))
     }
 
     /// Get the encoded length of this key data without a leading algorithm
@@ -431,9 +433,9 @@ impl Decode for KeyData {
         let algorithm = Algorithm::decode(reader)?;
         #[cfg(feature = "alloc")]
         if let Some(subject) = algorithm.certificate_subject() {
-            return Self::decode_as_certificate(reader, subject);
+            return Self::decode_as_certificate(subject, reader);
         }
-        Self::decode_as(reader, algorithm)
+        Self::decode_as(algorithm, reader)
     }
 }
 

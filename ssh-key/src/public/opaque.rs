@@ -42,8 +42,8 @@ impl OpaquePublicKey {
 
     /// Decode [`OpaquePublicKey`] for the specified algorithm.
     pub(super) fn decode_as(
-        reader: &mut Decoder<impl Reader>,
         algorithm: Algorithm,
+        reader: &mut Decoder<impl Reader>,
     ) -> Result<Self> {
         Ok(Self {
             algorithm,

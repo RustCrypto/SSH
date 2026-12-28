@@ -223,7 +223,7 @@ fn preserve_original_tbs_encoding() {
         let mut reader = Decoder::from_bytes(&unframed).unwrap();
         let cert_type = String::decode(&mut reader).unwrap();
         let algorithm = Algorithm::new_certificate(&cert_type).unwrap();
-        let decoded = Certificate::decode_as(&mut reader, algorithm).unwrap();
+        let decoded = Certificate::decode_as(algorithm, &mut reader).unwrap();
         assert_eq!(decoded.to_bytes().unwrap(), encoded);
         decoded.verify_signature().unwrap();
         assert_eq!(u32::decode(&mut reader).unwrap(), 42);
@@ -475,6 +475,19 @@ fn decode_keydata(certificate_str: &str) {
     // Decode bytes-on-wire to KeyData
     let mut reader = Decoder::from_bytes(&cert_encoded).unwrap();
     let key_data = KeyData::decode(&mut reader).unwrap();
+
+    // Callers can also read the identifier before dispatching to either decoder.
+    let mut reader = Decoder::from_bytes(&cert_encoded).unwrap();
+    let name = String::decode(&mut reader).unwrap();
+    let algorithm = Algorithm::new_certificate(&name).unwrap();
+    let mut body = reader.clone();
+    let decoded = Certificate::decode_as(algorithm.clone(), &mut body).unwrap();
+    assert_eq!(
+        body.finish(decoded).unwrap(),
+        *key_data.certificate().unwrap()
+    );
+    let decoded = KeyData::decode_as_certificate(algorithm, &mut reader).unwrap();
+    assert_eq!(reader.finish(decoded).unwrap(), key_data);
 
     // Convert KeyData to Certificate and override comment from
     // OpenSSH encapsulation format so input and output match

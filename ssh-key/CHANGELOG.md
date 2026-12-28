@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `EcdsaKeypair`.
 
 ### Changed
+- Pass the algorithm first in `KeyData::decode_as`, `KeypairData::decode_as`,
+  `Certificate::decode_as`, and `KeyData::decode_as_certificate` ([#313]).
+  For example, use `KeyData::decode_as(algorithm, &mut reader)`.
 - `Signature::new` now takes `&[u8]` with or without `alloc`. To pass an
   owned `Vec<u8>` without copying, use `Signature::from_vec` with `alloc`.
 - `Certificate::comment()` now returns `&Comment`, matching `PublicKey` and
@@ -47,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `critical_option_data` and `extension_data`. Pass `[]` for a flag or
   `text.encode_vec()?` for an SSH string. See the [migration guide](README.md#migrating-from-07).
 
+[#313]: https://github.com/RustCrypto/SSH/issues/313
 [#651]: https://github.com/RustCrypto/SSH/issues/651
 
 ## 0.7.1 (2026-12-19)

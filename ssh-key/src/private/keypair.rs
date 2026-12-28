@@ -349,13 +349,13 @@ impl KeypairData {
         n
     }
 
-    /// Decode [`KeypairData`] for the specified algorithm.
+    /// Decode [`KeypairData`] after reading the algorithm identifier.
     ///
     /// # Errors
     /// - Returns [`Error::AlgorithmUnknown`] if the provided `algorithm` is unknown or unsupported
     ///   by this library.
     /// - Returns [`Error::Encoding`] in the event of an encoding error.
-    pub fn decode_as(reader: &mut Decoder<impl Reader>, algorithm: Algorithm) -> Result<Self> {
+    pub fn decode_as(algorithm: Algorithm, reader: &mut Decoder<impl Reader>) -> Result<Self> {
         match algorithm {
             #[cfg(feature = "alloc")]
             Algorithm::Dsa => DsaKeypair::decode(reader).map(Self::Dsa),
@@ -388,7 +388,7 @@ impl KeypairData {
             Algorithm::SkEd25519 => SkEd25519::decode(reader).map(Self::SkEd25519),
             #[cfg(feature = "alloc")]
             algorithm @ Algorithm::Other(_) => {
-                OpaqueKeypair::decode_as(reader, algorithm).map(Self::Other)
+                OpaqueKeypair::decode_as(algorithm, reader).map(Self::Other)
             }
             #[allow(unreachable_patterns)]
             _ => Err(Error::AlgorithmUnknown),
@@ -448,7 +448,7 @@ impl Decode for KeypairData {
 
     fn decode(reader: &mut Decoder<impl Reader>) -> Result<Self> {
         let algorithm = Algorithm::decode(reader)?;
-        Self::decode_as(reader, algorithm)
+        Self::decode_as(algorithm, reader)
     }
 }
 
