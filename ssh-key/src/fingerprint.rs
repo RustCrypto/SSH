@@ -12,7 +12,7 @@ use encoding::base64::{Base64Unpadded, Encoding};
 
 #[cfg(feature = "alloc")]
 use alloc::string::{String, ToString};
-#[cfg(all(feature = "alloc", feature = "serde"))]
+#[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize, de, ser};
 #[cfg(feature = "sha2")]
 use {
@@ -43,8 +43,8 @@ const FINGERPRINT_ERR_MSG: &str = "fingerprint encoding error";
 ///
 /// # `serde` support
 ///
-/// When the `serde` feature of this crate is enabled, this type receives impls
-/// of [`Deserialize`][`serde::Deserialize`] and [`Serialize`][`serde::Serialize`].
+/// Enable `serde` to serialize and deserialize fingerprints as strings.
+/// This works without `sha2`, which is needed only to compute a fingerprint.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Fingerprint {
@@ -219,7 +219,7 @@ impl FromStr for Fingerprint {
     }
 }
 
-#[cfg(all(feature = "alloc", feature = "serde"))]
+#[cfg(feature = "serde")]
 impl<'de> Deserialize<'de> for Fingerprint {
     fn deserialize<D>(deserializer: D) -> core::result::Result<Self, D::Error>
     where
@@ -230,7 +230,7 @@ impl<'de> Deserialize<'de> for Fingerprint {
     }
 }
 
-#[cfg(all(feature = "alloc", feature = "serde"))]
+#[cfg(feature = "serde")]
 impl Serialize for Fingerprint {
     fn serialize<S>(&self, serializer: S) -> core::result::Result<S::Ok, S::Error>
     where

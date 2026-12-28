@@ -1,6 +1,6 @@
 //! Check human-readable and compact serde representations against OpenSSH fixtures.
 
-#![cfg(all(feature = "alloc", feature = "serde"))]
+#![cfg(feature = "serde")]
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use core::{fmt::Debug, str::FromStr};
@@ -13,7 +13,7 @@ use serde_test::{
     Compact, Configure, Token, assert_de_tokens, assert_de_tokens_error, assert_ser_tokens,
     assert_tokens,
 };
-use ssh_key::{Certificate, Error, PublicKey, SshSig};
+use ssh_key::{Certificate, Error, Fingerprint, PublicKey, SshSig};
 
 const PUBLIC_KEY: &str = include_str!("examples/id_ed25519.pub");
 
@@ -69,23 +69,20 @@ fn signatures() {
     }
 }
 
-#[cfg(feature = "sha2")]
 #[test]
 fn fingerprints() {
-    use ssh_key::HashAlg;
+    #[cfg(feature = "sha2")]
     let key = PublicKey::from_openssh(PUBLIC_KEY).unwrap();
+
     // ssh-keygen -lf id_ed25519.pub -E sha256 / sha512
-    for (hash, expected) in [
-        (
-            HashAlg::Sha256,
-            "SHA256:UCUiLr7Pjs9wFFJMDByLgc3NrtdU344OgUM45wZPcIQ",
-        ),
-        (
-            HashAlg::Sha512,
-            "SHA512:8Hm4eNTiYk9l6WR85IqY+UK4AXajRf5auLD/QIxCZQLwGpDiEDiXZ0ZttPuhyG8IHsWbt2zu8G0+G6VIVXoHhA",
-        ),
+    for expected in [
+        "SHA256:UCUiLr7Pjs9wFFJMDByLgc3NrtdU344OgUM45wZPcIQ",
+        "SHA512:8Hm4eNTiYk9l6WR85IqY+UK4AXajRf5auLD/QIxCZQLwGpDiEDiXZ0ZttPuhyG8IHsWbt2zu8G0+G6VIVXoHhA",
     ] {
-        let fingerprint = key.fingerprint(hash);
+        let fingerprint = expected.parse::<Fingerprint>().unwrap();
+        #[cfg(feature = "sha2")]
+        assert_eq!(fingerprint, key.fingerprint(fingerprint.algorithm()));
+
         assert_tokens(&fingerprint.readable(), &[Token::Str(expected)]);
         assert_tokens(&fingerprint.compact(), &[Token::Str(expected)]);
     }

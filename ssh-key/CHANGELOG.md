@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `EcdsaKeypair`.
 
 ### Changed
+- The `serde` feature now enables `alloc` and works without `std`.
 - Pass the algorithm first in `KeyData::decode_as`, `KeypairData::decode_as`,
   `Certificate::decode_as`, and `KeyData::decode_as_certificate` ([#313]).
   For example, use `KeyData::decode_as(algorithm, &mut reader)`.
