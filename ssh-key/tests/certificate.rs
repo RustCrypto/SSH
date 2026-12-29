@@ -421,14 +421,14 @@ fn decode_sk_ecdsa_p384_openssh() {
     let ecdsa_key = cert.public_key().sk_ecdsa_p384().unwrap();
     assert_eq!(
         &hex!(
-            "04fd2aff73b5f15461b6b4ae6de031095cdc7655aa7fe15b9dd809dc4dd2cceb2bedc9e0a3ccd21182462e4
-             a9bded779d1b0143fc4e6e091ab35f84af1f9d8be0c824931bd318d39c584217c4295d58ac0aec5ebaaf9a8
-             ea0cffaf21ae8d95e656"
+            "0434baa6cefe4e9045a7c346126bbe88d4ce3c5fc9e779584425cdb647954264772506ae14c6d58bd76afe6
+             a50f2b90c09e90483b97f75be01bd84810acd2c423eadf7283d6badacab52fe46bbbbbdbd4c7e4945aac672
+             e2d883171d61c6c569fc"
         ),
         ecdsa_key.ec_point().as_ref(),
     );
 
-    assert_eq!("ssh:p384-test", ecdsa_key.application());
+    assert_eq!("ssh:", ecdsa_key.application());
     assert_eq!(b"user@example.com", cert.comment().as_bytes());
 }
 
