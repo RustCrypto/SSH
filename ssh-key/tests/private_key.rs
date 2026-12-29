@@ -693,6 +693,8 @@ fn decode_security_key_private_fields() {
         include_str!("examples/id_sk_ed25519.pub"),
         #[cfg(feature = "ecdsa")]
         include_str!("examples/id_sk_ecdsa_p256.pub"),
+        #[cfg(feature = "ecdsa")]
+        include_str!("examples/id_sk_ecdsa_p384.pub"),
     ];
 
     for fixture in fixtures {
@@ -712,6 +714,12 @@ fn decode_security_key_private_fields() {
                     .unwrap()
                     .into()
             }
+            #[cfg(feature = "ecdsa")]
+            KeyData::SkEcdsaSha2NistP384(sk) => {
+                private::SkEcdsaSha2NistP384::new(sk.clone(), 0x05, b"handle")
+                    .unwrap()
+                    .into()
+            }
             _ => unreachable!(),
         };
         let mut expected = bytes.clone();
@@ -728,6 +736,8 @@ fn decode_security_key_private_fields() {
             KeypairData::SkEd25519(sk) => (sk.flags(), sk.key_handle()),
             #[cfg(feature = "ecdsa")]
             KeypairData::SkEcdsaSha2NistP256(sk) => (sk.flags(), sk.key_handle()),
+            #[cfg(feature = "ecdsa")]
+            KeypairData::SkEcdsaSha2NistP384(sk) => (sk.flags(), sk.key_handle()),
             _ => unreachable!(),
         };
         assert_eq!(flags, 0x05);

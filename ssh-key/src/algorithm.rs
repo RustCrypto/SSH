@@ -49,6 +49,9 @@ const CERT_RSA_SHA2_512: &str = "rsa-sha2-512-cert-v01@openssh.com";
 /// OpenSSH certificate for ECDSA (NIST P-256) U2F/FIDO security key
 const CERT_SK_ECDSA_SHA2_P256: &str = "sk-ecdsa-sha2-nistp256-cert-v01@openssh.com";
 
+/// OpenSSH certificate for ECDSA (NIST P-384) U2F/FIDO security key
+const CERT_SK_ECDSA_SHA2_P384: &str = "sk-ecdsa-sha2-nistp384-cert-v01@openssh.com";
+
 /// OpenSSH certificate for Ed25519 U2F/FIDO security key
 const CERT_SK_SSH_ED25519: &str = "sk-ssh-ed25519-cert-v01@openssh.com";
 
@@ -105,6 +108,9 @@ const SSH_RSA: &str = "ssh-rsa";
 /// U2F/FIDO security key with ECDSA/NIST P-256
 const SK_ECDSA_SHA2_P256: &str = "sk-ecdsa-sha2-nistp256@openssh.com";
 
+/// U2F/FIDO security key with ECDSA/NIST P-384
+const SK_ECDSA_SHA2_P384: &str = "sk-ecdsa-sha2-nistp384@openssh.com";
+
 /// U2F/FIDO security key with Ed25519
 const SK_SSH_ED25519: &str = "sk-ssh-ed25519@openssh.com";
 
@@ -156,6 +162,9 @@ pub enum Algorithm {
     /// FIDO/U2F key with ECDSA/NIST-P256 + SHA-256
     SkEcdsaSha2NistP256,
 
+    /// FIDO/U2F key with ECDSA/NIST-P384 + SHA-384
+    SkEcdsaSha2NistP384,
+
     /// FIDO/U2F key with Ed25519
     SkEd25519,
 
@@ -195,6 +204,7 @@ impl Algorithm {
     /// - `ssh-ed25519`
     /// - `ssh-rsa`
     /// - `sk-ecdsa-sha2-nistp256@openssh.com` (FIDO/U2F key)
+    /// - `sk-ecdsa-sha2-nistp384@openssh.com` (FIDO/U2F key)
     /// - `sk-ssh-ed25519@openssh.com` (FIDO/U2F key)
     /// - `ssh-mldsa-44`
     /// - `ssh-mldsa-65`
@@ -223,6 +233,7 @@ impl Algorithm {
     /// - `ecdsa-sha2-nistp521-cert-v01@openssh.com`
     /// - `ssh-ed25519-cert-v01@openssh.com`
     /// - `sk-ecdsa-sha2-nistp256-cert-v01@openssh.com` (FIDO/U2F key)
+    /// - `sk-ecdsa-sha2-nistp384-cert-v01@openssh.com` (FIDO/U2F key)
     /// - `sk-ssh-ed25519-cert-v01@openssh.com` (FIDO/U2F key)
     /// - `ssh-mldsa-44-cert-v01@golang.org`
     /// - `ssh-mldsa-65-cert-v01@golang.org`
@@ -258,6 +269,7 @@ impl Algorithm {
                 hash: Some(HashAlg::Sha512),
             }),
             CERT_SK_ECDSA_SHA2_P256 => Ok(Algorithm::SkEcdsaSha2NistP256),
+            CERT_SK_ECDSA_SHA2_P384 => Ok(Algorithm::SkEcdsaSha2NistP384),
             CERT_SK_SSH_ED25519 => Ok(Algorithm::SkEd25519),
             #[cfg(feature = "mldsa-standalone")]
             CERT_MLDSA44 => Ok(Algorithm::MlDsa44),
@@ -314,6 +326,7 @@ impl Algorithm {
                 Some(HashAlg::Sha512) => RSA_SHA2_512,
             },
             Algorithm::SkEcdsaSha2NistP256 => SK_ECDSA_SHA2_P256,
+            Algorithm::SkEcdsaSha2NistP384 => SK_ECDSA_SHA2_P384,
             Algorithm::SkEd25519 => SK_SSH_ED25519,
             #[cfg(feature = "mldsa-standalone")]
             Algorithm::MlDsa44 => SSH_MLDSA44,
@@ -356,6 +369,7 @@ impl Algorithm {
                 hash: Some(HashAlg::Sha512),
             } => CERT_RSA_SHA2_512,
             Algorithm::SkEcdsaSha2NistP256 => CERT_SK_ECDSA_SHA2_P256,
+            Algorithm::SkEcdsaSha2NistP384 => CERT_SK_ECDSA_SHA2_P384,
             Algorithm::SkEd25519 => CERT_SK_SSH_ED25519,
             #[cfg(feature = "mldsa-standalone")]
             Algorithm::MlDsa44 => CERT_MLDSA44,
@@ -462,6 +476,7 @@ impl str::FromStr for Algorithm {
             SSH_ED25519 => Ok(Algorithm::Ed25519),
             SSH_RSA => Ok(Algorithm::Rsa { hash: None }),
             SK_ECDSA_SHA2_P256 => Ok(Algorithm::SkEcdsaSha2NistP256),
+            SK_ECDSA_SHA2_P384 => Ok(Algorithm::SkEcdsaSha2NistP384),
             SK_SSH_ED25519 => Ok(Algorithm::SkEd25519),
             #[cfg(feature = "mldsa-standalone")]
             SSH_MLDSA44 => Ok(Algorithm::MlDsa44),

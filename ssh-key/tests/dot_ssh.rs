@@ -60,7 +60,7 @@ fn public_keys() {
     let dot_ssh = dot_ssh();
     assert_eq!(
         dot_ssh.public_keys().unwrap().count(),
-        12 + MLDSA_EDDSA_PUBLIC_KEYS
+        13 + MLDSA_EDDSA_PUBLIC_KEYS
     );
 }
 

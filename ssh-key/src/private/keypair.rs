@@ -22,7 +22,7 @@ use super::MlDsaKeypair;
 use super::EcdsaKeypair;
 
 #[cfg(all(feature = "alloc", feature = "ecdsa"))]
-use super::SkEcdsaSha2NistP256;
+use super::{SkEcdsaSha2NistP256, SkEcdsaSha2NistP384};
 
 /// Private key data: digital signature key pairs.
 ///
@@ -76,6 +76,12 @@ pub enum KeypairData {
     #[cfg(all(feature = "alloc", feature = "ecdsa"))]
     SkEcdsaSha2NistP256(SkEcdsaSha2NistP256),
 
+    /// Security Key (FIDO/U2F) using ECDSA/NIST P-384 as specified in [PROTOCOL.u2f].
+    ///
+    /// [PROTOCOL.u2f]: https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.u2f?annotate=HEAD
+    #[cfg(all(feature = "alloc", feature = "ecdsa"))]
+    SkEcdsaSha2NistP384(SkEcdsaSha2NistP384),
+
     /// Security Key (FIDO/U2F) using Ed25519 as specified in [PROTOCOL.u2f].
     ///
     /// [PROTOCOL.u2f]: https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.u2f?annotate=HEAD
@@ -111,6 +117,8 @@ impl KeypairData {
             Self::MlDsa87P384(key) => key.algorithm(),
             #[cfg(all(feature = "alloc", feature = "ecdsa"))]
             Self::SkEcdsaSha2NistP256(_) => Algorithm::SkEcdsaSha2NistP256,
+            #[cfg(all(feature = "alloc", feature = "ecdsa"))]
+            Self::SkEcdsaSha2NistP384(_) => Algorithm::SkEcdsaSha2NistP384,
             #[cfg(feature = "alloc")]
             Self::SkEd25519(_) => Algorithm::SkEd25519,
             #[cfg(feature = "alloc")]
@@ -208,6 +216,16 @@ impl KeypairData {
         }
     }
 
+    /// Get FIDO/U2F ECDSA/NIST P-384 private key if this key is the correct type.
+    #[cfg(all(feature = "alloc", feature = "ecdsa"))]
+    #[must_use]
+    pub fn sk_ecdsa_p384(&self) -> Option<&SkEcdsaSha2NistP384> {
+        match self {
+            Self::SkEcdsaSha2NistP384(sk) => Some(sk),
+            _ => None,
+        }
+    }
+
     /// Get FIDO/U2F Ed25519 private key if this key is the correct type.
     #[cfg(feature = "alloc")]
     #[must_use]
@@ -297,6 +315,13 @@ impl KeypairData {
         matches!(self, Self::SkEcdsaSha2NistP256(_))
     }
 
+    /// Is this key a FIDO/U2F ECDSA/NIST P-384 key?
+    #[cfg(all(feature = "alloc", feature = "ecdsa"))]
+    #[must_use]
+    pub fn is_sk_ecdsa_p384(&self) -> bool {
+        matches!(self, Self::SkEcdsaSha2NistP384(_))
+    }
+
     /// Is this key a FIDO/U2F Ed25519 key?
     #[cfg(feature = "alloc")]
     #[must_use]
@@ -334,6 +359,8 @@ impl KeypairData {
             Self::MlDsa87P384(mldsa) => mldsa.private().checkint_bytes(),
             #[cfg(all(feature = "alloc", feature = "ecdsa"))]
             Self::SkEcdsaSha2NistP256(sk) => sk.key_handle(),
+            #[cfg(all(feature = "alloc", feature = "ecdsa"))]
+            Self::SkEcdsaSha2NistP384(sk) => sk.key_handle(),
             #[cfg(feature = "alloc")]
             Self::SkEd25519(sk) => sk.key_handle(),
             #[cfg(feature = "alloc")]
@@ -384,6 +411,10 @@ impl KeypairData {
             Algorithm::SkEcdsaSha2NistP256 => {
                 SkEcdsaSha2NistP256::decode(reader).map(Self::SkEcdsaSha2NistP256)
             }
+            #[cfg(all(feature = "alloc", feature = "ecdsa"))]
+            Algorithm::SkEcdsaSha2NistP384 => {
+                SkEcdsaSha2NistP384::decode(reader).map(Self::SkEcdsaSha2NistP384)
+            }
             #[cfg(feature = "alloc")]
             Algorithm::SkEd25519 => SkEd25519::decode(reader).map(Self::SkEd25519),
             #[cfg(feature = "alloc")]
@@ -417,6 +448,12 @@ impl CtEq for KeypairData {
             (Self::MlDsa87P384(a), Self::MlDsa87P384(b)) => a.ct_eq(b),
             #[cfg(all(feature = "alloc", feature = "ecdsa"))]
             (Self::SkEcdsaSha2NistP256(a), Self::SkEcdsaSha2NistP256(b)) => {
+                // Security Keys store the actual private key in hardware.
+                // The key structs contain all public data.
+                Choice::from(u8::from(a == b))
+            }
+            #[cfg(all(feature = "alloc", feature = "ecdsa"))]
+            (Self::SkEcdsaSha2NistP384(a), Self::SkEcdsaSha2NistP384(b)) => {
                 // Security Keys store the actual private key in hardware.
                 // The key structs contain all public data.
                 Choice::from(u8::from(a == b))
@@ -479,6 +516,8 @@ impl Encode for KeypairData {
             Self::MlDsa87P384(key) => key.encoded_len()?,
             #[cfg(all(feature = "alloc", feature = "ecdsa"))]
             Self::SkEcdsaSha2NistP256(sk) => sk.encoded_len()?,
+            #[cfg(all(feature = "alloc", feature = "ecdsa"))]
+            Self::SkEcdsaSha2NistP384(sk) => sk.encoded_len()?,
             #[cfg(feature = "alloc")]
             Self::SkEd25519(sk) => sk.encoded_len()?,
             #[cfg(feature = "alloc")]
@@ -511,6 +550,8 @@ impl Encode for KeypairData {
             Self::MlDsa87P384(key) => key.encode(writer)?,
             #[cfg(all(feature = "alloc", feature = "ecdsa"))]
             Self::SkEcdsaSha2NistP256(sk) => sk.encode(writer)?,
+            #[cfg(all(feature = "alloc", feature = "ecdsa"))]
+            Self::SkEcdsaSha2NistP384(sk) => sk.encode(writer)?,
             #[cfg(feature = "alloc")]
             Self::SkEd25519(sk) => sk.encode(writer)?,
             #[cfg(feature = "alloc")]
@@ -544,6 +585,10 @@ impl TryFrom<&KeypairData> for public::KeyData {
             #[cfg(all(feature = "alloc", feature = "ecdsa"))]
             KeypairData::SkEcdsaSha2NistP256(sk) => {
                 public::KeyData::SkEcdsaSha2NistP256(sk.public().clone())
+            }
+            #[cfg(all(feature = "alloc", feature = "ecdsa"))]
+            KeypairData::SkEcdsaSha2NistP384(sk) => {
+                public::KeyData::SkEcdsaSha2NistP384(sk.public().clone())
             }
             #[cfg(feature = "alloc")]
             KeypairData::SkEd25519(sk) => public::KeyData::SkEd25519(sk.public().clone()),
@@ -605,6 +650,13 @@ impl From<MlDsa87P384Keypair> for KeypairData {
 impl From<SkEcdsaSha2NistP256> for KeypairData {
     fn from(keypair: SkEcdsaSha2NistP256) -> KeypairData {
         Self::SkEcdsaSha2NistP256(keypair)
+    }
+}
+
+#[cfg(all(feature = "alloc", feature = "ecdsa"))]
+impl From<SkEcdsaSha2NistP384> for KeypairData {
+    fn from(keypair: SkEcdsaSha2NistP384) -> KeypairData {
+        Self::SkEcdsaSha2NistP384(keypair)
     }
 }
 

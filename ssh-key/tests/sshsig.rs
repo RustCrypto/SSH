@@ -65,6 +65,13 @@ const SK_ED25519_PUBLIC_KEY: &str = include_str!("examples/id_sk_ed25519_2.pub")
 #[cfg(feature = "p256")]
 const SK_ECDSA_P256_PUBLIC_KEY: &str = include_str!("examples/id_sk_ecdsa_p256_2.pub");
 
+#[cfg(feature = "p384")]
+const SK_ECDSA_P384_PUBLIC_KEY: &str = include_str!("examples/id_sk_ecdsa_p384.pub");
+
+/// `sshsig`-encoded signature.
+#[cfg(feature = "p384")]
+const SK_ECDSA_P384_SIGNATURE: &str = include_str!("examples/sshsig_sk_ecdsa_p384");
+
 /// `sshsig`-encoded signature.
 const SK_ED25519_SIGNATURE: &str = include_str!("examples/sshsig_sk_ed25519");
 
@@ -211,6 +218,21 @@ fn verify_sk_ecdsa_openssh_wire_format() {
     verifying_key
         .key_data()
         .verify(b"Bogus!", &signature)
+        .expect_err("good signature from bogus data");
+}
+
+#[test]
+#[cfg(feature = "p384")]
+fn verify_sk_ecdsa_p384() {
+    let verifying_key = SK_ECDSA_P384_PUBLIC_KEY.parse::<PublicKey>().unwrap();
+    let signature = SK_ECDSA_P384_SIGNATURE.parse::<SshSig>().unwrap();
+
+    assert_eq!(
+        verifying_key.verify(NAMESPACE_EXAMPLE, MSG_EXAMPLE, &signature),
+        Ok(())
+    );
+    verifying_key
+        .verify(NAMESPACE_EXAMPLE, b"Bogus!", &signature)
         .expect_err("good signature from bogus data");
 }
 

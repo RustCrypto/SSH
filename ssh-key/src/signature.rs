@@ -44,13 +44,23 @@ use sha1::Sha1;
 
 #[cfg(all(
     feature = "alloc",
-    any(feature = "ed25519", feature = "rsa", feature = "p256")
+    any(
+        feature = "ed25519",
+        feature = "rsa",
+        feature = "p256",
+        feature = "p384"
+    )
 ))]
 use sha2::Sha256;
 
 #[cfg(all(
     feature = "alloc",
-    any(feature = "dsa", feature = "ed25519", feature = "p256")
+    any(
+        feature = "dsa",
+        feature = "ed25519",
+        feature = "p256",
+        feature = "p384"
+    )
 ))]
 use encoding::digest::Digest;
 
@@ -172,6 +182,7 @@ impl Signature {
             Algorithm::Ed25519 if data.len() == ED25519_SIGNATURE_SIZE => (),
             Algorithm::SkEd25519 if data.len() == SK_ED25519_SIGNATURE_SIZE => (),
             Algorithm::SkEcdsaSha2NistP256 => ecdsa_sig_size(&data, EcdsaCurve::NistP256, true)?,
+            Algorithm::SkEcdsaSha2NistP384 => ecdsa_sig_size(&data, EcdsaCurve::NistP384, true)?,
             Algorithm::Rsa { .. } => (),
             #[cfg(feature = "mldsa-standalone")]
             Algorithm::MlDsa44 if data.len() == MLDSA44_SIGNATURE_SIZE => (),
@@ -259,7 +270,10 @@ impl Decode for Signature {
         let algorithm = Algorithm::decode(reader)?;
         let mut data = SignatureData::decode(reader)?;
 
-        if algorithm == Algorithm::SkEd25519 || algorithm == Algorithm::SkEcdsaSha2NistP256 {
+        if algorithm == Algorithm::SkEd25519
+            || algorithm == Algorithm::SkEcdsaSha2NistP256
+            || algorithm == Algorithm::SkEcdsaSha2NistP384
+        {
             let flags = u8::decode(reader)?;
             let counter = u32::decode(reader)?;
 
@@ -289,7 +303,7 @@ impl Encode for Signature {
 
         if matches!(
             self.algorithm,
-            Algorithm::SkEd25519 | Algorithm::SkEcdsaSha2NistP256
+            Algorithm::SkEd25519 | Algorithm::SkEcdsaSha2NistP256 | Algorithm::SkEcdsaSha2NistP384
         ) {
             let signature_length = self
                 .as_bytes()
@@ -409,6 +423,8 @@ impl Verifier<Signature> for public::KeyData {
             Self::SkEd25519(pk) => pk.verify(message, signature),
             #[cfg(all(feature = "alloc", feature = "p256"))]
             Self::SkEcdsaSha2NistP256(pk) => pk.verify(message, signature),
+            #[cfg(all(feature = "alloc", feature = "p384"))]
+            Self::SkEcdsaSha2NistP384(pk) => pk.verify(message, signature),
             #[cfg(feature = "rsa")]
             Self::Rsa(pk) => pk.verify(message, signature),
             #[cfg(feature = "mldsa-standalone")]
@@ -567,7 +583,22 @@ impl Verifier<Signature> for public::SkEcdsaSha2NistP256 {
     }
 }
 
-#[cfg(all(feature = "alloc", any(feature = "p256", feature = "ed25519")))]
+#[cfg(all(feature = "alloc", feature = "p384"))]
+impl Verifier<Signature> for public::SkEcdsaSha2NistP384 {
+    fn verify(&self, message: &[u8], signature: &Signature) -> signature::Result<()> {
+        let (signature_bytes, flags_and_counter) = split_sk_signature(signature)?;
+        let signature = p384_signature_from_openssh_bytes(signature_bytes)?;
+        p384::ecdsa::VerifyingKey::from_sec1_point(self.ec_point())?.verify(
+            &make_sk_signed_data(self.application(), flags_and_counter, message),
+            &signature,
+        )
+    }
+}
+
+#[cfg(all(
+    feature = "alloc",
+    any(feature = "p256", feature = "p384", feature = "ed25519")
+))]
 fn make_sk_signed_data(application: &str, flags_and_counter: &[u8], message: &[u8]) -> Vec<u8> {
     const SHA256_OUTPUT_LENGTH: usize = 32;
     const SIGNED_SK_DATA_LENGTH: usize = 2 * SHA256_OUTPUT_LENGTH + SK_SIGNATURE_TRAILER_SIZE;
@@ -579,7 +610,10 @@ fn make_sk_signed_data(application: &str, flags_and_counter: &[u8], message: &[u
     signed_data
 }
 
-#[cfg(all(feature = "alloc", any(feature = "p256", feature = "ed25519")))]
+#[cfg(all(
+    feature = "alloc",
+    any(feature = "p256", feature = "p384", feature = "ed25519")
+))]
 fn split_sk_signature(signature: &Signature) -> Result<(&[u8], &[u8])> {
     let signature_bytes = signature.as_bytes();
     let signature_len = signature_bytes
@@ -846,6 +880,9 @@ mod tests {
     const SK_ECDSA_SHA2_P256_SIGNATURE: &[u8] = &hex!(
         "00000022736b2d65636473612d736861322d6e69737470323536406f70656e7373682e636f6d00000048000000201298ab320720a32139cda8a40c97a13dc54ce032ea3c6f09ea9e87501e48fa1d0000002046e4ac697a6424a9870b9ef04ca1182cd741965f989bd1f1f4a26fd83cf703480100000009"
     );
+    const SK_ECDSA_SHA2_P384_SIGNATURE: &[u8] = &hex!(
+        "00000022736b2d65636473612d736861322d6e69737470333834406f70656e7373682e636f6d0000006a0000003100f66443be1383aa2622acbce884553cabbbabedd5d58a792c138ca44c9e45158d273ab7d3782fb4f4b392da8daef7baa30000003100dd9b5c11110a75ba605215e769c05a5f66f72f22ab3d8684623193625ea2e7273475dfff4fd34ebe16a334e9de55cf880100000007"
+    );
     const RSA_SHA512_SIGNATURE: &[u8] = &hex!(
         "0000000c7273612d736861322d3531320000018085a4ad1a91a62c00c85de7bb511f38088ff2bce763d76f4786febbe55d47624f9e2cffce58a680183b9ad162c7f0191ea26cab001ac5f5055743eced58e9981789305c208fc98d2657954e38eb28c7e7f3fbe92393a14324ed77aebb772a41aa7a107b38cb9bd1d9ad79b275135d1d7e019bb1d56d74f2450be6db0771f48f6707d3fcf9789592ca2e55595acc16b6e8d0139b56c5d1360b3a1e060f4151a3d7841df2c2a8c94d6f8a1bf633165ee0bcadac5642763df0dd79d3235ae5506595145f199d8abe8f9980411bf70a16e30f273736324d047043317044c36374d6a5ed34cac251e01c6795e4578393f9090bf4ae3e74a0009275a197315fc9c62f1c9aec1ba3b2d37c3b207e5500df19e090e7097ebc038fb9c9e35aea9161479ba6b5190f48e89e1abe51e8ec0e120ef89776e129687ca52d1892c8e88e6ef062a7d96b8a87682ca6a42ff1df0cdf5815c3645aeed7267ca7093043db0565e0f109b796bf117b9d2bb6d6debc0c67a4c9fb3aae3e29b00c7bd70f6c11cf53c295ff"
     );
@@ -912,6 +949,12 @@ mod tests {
     }
 
     #[test]
+    fn decode_sk_ecdsa_sha2_p384() {
+        let signature = Signature::try_from(SK_ECDSA_SHA2_P384_SIGNATURE).unwrap();
+        assert_eq!(Algorithm::SkEcdsaSha2NistP384, signature.algorithm());
+    }
+
+    #[test]
     fn decode_rsa() {
         let signature = Signature::try_from(RSA_SHA512_SIGNATURE).unwrap();
         assert_eq!(
@@ -930,6 +973,7 @@ mod tests {
             ED25519_SIGNATURE,
             SK_ED25519_SIGNATURE,
             SK_ECDSA_SHA2_P256_SIGNATURE,
+            SK_ECDSA_SHA2_P384_SIGNATURE,
             RSA_SHA512_SIGNATURE,
         ] {
             let mut bytes = signature.to_vec();
@@ -976,6 +1020,15 @@ mod tests {
         let mut result = Vec::new();
         signature.encode(&mut result).unwrap();
         assert_eq!(SK_ECDSA_SHA2_P256_SIGNATURE, &result);
+    }
+
+    #[test]
+    fn encode_sk_ecdsa_sha2_p384() {
+        let signature = Signature::try_from(SK_ECDSA_SHA2_P384_SIGNATURE).unwrap();
+
+        let mut result = Vec::new();
+        signature.encode(&mut result).unwrap();
+        assert_eq!(SK_ECDSA_SHA2_P384_SIGNATURE, &result);
     }
 
     #[cfg(feature = "dsa")]

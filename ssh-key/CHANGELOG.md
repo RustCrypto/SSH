@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.0-pre (unreleased)
+### Added
+- Support for `sk-ecdsa-sha2-nistp384@openssh.com` security keys, certificates,
+  and signature verification.
+
 ## 0.8.0-rc.0 (2026-12-28)
 ### Added
 - Re-export `Generate` with the `rand_core` feature. Ed25519 and both
