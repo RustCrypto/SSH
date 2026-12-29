@@ -17,6 +17,36 @@ mod common;
 #[cfg(all(feature = "sha2", feature = "std"))]
 use std::{io, process};
 
+#[cfg(feature = "alloc")]
+#[test]
+fn decode_rejects_zero_key_components() -> ssh_key::Result<()> {
+    use ssh_key::{
+        Error,
+        encoding::{Decode, Decoder},
+        private::{DsaPrivateKey, RsaPrivateKey},
+        public::{DsaPublicKey, RsaPublicKey},
+    };
+
+    // Each empty SSH string encodes a valid zero mpint. The key constructors reject it.
+    assert_eq!(
+        RsaPublicKey::decode(&mut Decoder::from_bytes(&[0; 8])?),
+        Err(Error::FormatEncoding)
+    );
+    assert_eq!(
+        RsaPrivateKey::decode(&mut Decoder::from_bytes(&[0; 16])?),
+        Err(Error::FormatEncoding)
+    );
+    assert_eq!(
+        DsaPublicKey::decode(&mut Decoder::from_bytes(&[0; 16])?),
+        Err(Error::FormatEncoding)
+    );
+    assert_eq!(
+        DsaPrivateKey::decode(&mut Decoder::from_bytes(&[0; 4])?),
+        Err(Error::FormatEncoding)
+    );
+    Ok(())
+}
+
 #[test]
 fn decode_as_after_algorithm() -> ssh_key::Result<()> {
     use ssh_key::{

@@ -3,7 +3,7 @@
 use crate::{Error, Result};
 use core::fmt;
 use core::fmt::Formatter;
-use encoding::{Decode, Decoder, Encode, Reader, Writer};
+use encoding::{Decode, Encode};
 
 #[cfg(feature = "std")]
 use {
@@ -20,7 +20,8 @@ pub(super) const MAX_SECS: u64 = i64::MAX as u64;
 pub(super) const FOREVER_SECS: u64 = u64::MAX;
 
 /// Unix timestamps as used in OpenSSH certificates.
-#[derive(Copy, Clone, Eq, PartialEq, PartialOrd, Ord)]
+#[derive(Copy, Clone, Decode, Encode, Eq, PartialEq, PartialOrd, Ord)]
+#[ssh(crate = encoding, error = Error, try_new = Self::new)]
 pub(super) struct UnixTime {
     /// Number of seconds since the Unix epoch.
     /// `u64::MAX` (FOREVER_SECS) is preserved as-is for round-trip encoding.
@@ -29,6 +30,7 @@ pub(super) struct UnixTime {
     /// System time corresponding to this Unix timestamp.
     /// For FOREVER_SECS, this is capped at MAX_SECS to keep a valid SystemTime.
     #[cfg(feature = "std")]
+    #[ssh(skip)]
     time: SystemTime,
 }
 
@@ -79,25 +81,6 @@ impl UnixTime {
     }
 }
 
-impl Decode for UnixTime {
-    type Error = Error;
-
-    fn decode(reader: &mut Decoder<impl Reader>) -> Result<Self> {
-        u64::decode(reader)?.try_into()
-    }
-}
-
-impl Encode for UnixTime {
-    fn encoded_len(&self) -> encoding::Result<usize> {
-        self.secs.encoded_len()
-    }
-
-    fn encode(&self, writer: &mut impl Writer) -> encoding::Result<()> {
-        self.secs.encode(writer)?;
-        Ok(())
-    }
-}
-
 impl From<UnixTime> for u64 {
     fn from(unix_time: UnixTime) -> u64 {
         unix_time.secs
@@ -137,7 +120,8 @@ impl fmt::Debug for UnixTime {
 #[cfg(test)]
 mod tests {
     use super::{FOREVER_SECS, MAX_SECS, UnixTime};
-    use crate::Error;
+    use crate::{Error, Result};
+    use encoding::{Decode, Decoder, Encode};
 
     #[test]
     fn new_with_max_secs() {
@@ -145,8 +129,12 @@ mod tests {
     }
 
     #[test]
-    fn new_over_max_secs_returns_error() {
+    fn over_max_secs_returns_error() -> Result<()> {
         assert_eq!(UnixTime::new(MAX_SECS + 1), Err(Error::Time));
+        let bytes = (MAX_SECS + 1).to_be_bytes();
+        let mut reader = Decoder::from_bytes(&bytes)?;
+        assert_eq!(UnixTime::decode(&mut reader), Err(Error::Time));
+        Ok(())
     }
 
     #[test]
@@ -156,9 +144,17 @@ mod tests {
     }
 
     #[test]
-    fn forever_secs_preserves_raw_value() {
-        let t = UnixTime::new(FOREVER_SECS).unwrap();
-        assert_eq!(u64::from(t), FOREVER_SECS);
+    fn forever_secs_preserves_raw_value() -> Result<()> {
+        let bytes = FOREVER_SECS.to_be_bytes();
+        let mut reader = Decoder::from_bytes(&bytes)?;
+        let time = UnixTime::decode(&mut reader)?;
+        reader.finish(())?;
+        assert_eq!(u64::from(time), FOREVER_SECS);
+        assert_eq!(time.encoded_len()?, bytes.len());
+        assert_eq!(time.encode_vec()?, bytes);
+        #[cfg(feature = "std")]
+        assert_eq!(time.time, UnixTime::new(MAX_SECS)?.time);
+        Ok(())
     }
 
     #[test]

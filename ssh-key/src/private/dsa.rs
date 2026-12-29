@@ -3,7 +3,7 @@
 use crate::{Error, Mpint, Result, public::DsaPublicKey};
 use core::fmt;
 use ctutils::{Choice, CtEq};
-use encoding::{Decode, Decoder, Encode, Reader};
+use encoding::{Decode, Encode};
 use zeroize::Zeroize;
 
 #[cfg(feature = "dsa")]
@@ -17,8 +17,8 @@ use rand_core::CryptoRng;
 /// range `[1, q–1]`.
 ///
 /// Described in [FIPS 186-4 § 4.1](https://csrc.nist.gov/publications/detail/fips/186/4/final).
-#[derive(Clone, Encode)]
-#[ssh(crate = encoding)]
+#[derive(Clone, Decode, Encode)]
+#[ssh(crate = encoding, error = Error, try_new = Self::new)]
 pub struct DsaPrivateKey {
     /// Integer representing a DSA private key.
     inner: Mpint,
@@ -77,14 +77,6 @@ impl TryFrom<Mpint> for DsaPrivateKey {
     }
 }
 
-impl Decode for DsaPrivateKey {
-    type Error = Error;
-
-    fn decode(reader: &mut Decoder<impl Reader>) -> Result<Self> {
-        Self::new(Mpint::decode(reader)?)
-    }
-}
-
 impl fmt::Debug for DsaPrivateKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("DsaPrivateKey").finish_non_exhaustive()
@@ -130,8 +122,8 @@ impl From<&DsaPrivateKey> for Uint {
 }
 
 /// Digital Signature Algorithm (DSA) private/public keypair.
-#[derive(Clone, Encode)]
-#[ssh(crate = encoding)]
+#[derive(Clone, Decode, Encode)]
+#[ssh(crate = encoding, error = Error, try_new = Self::new)]
 pub struct DsaKeypair {
     /// Public key.
     public: DsaPublicKey,
@@ -191,16 +183,6 @@ impl PartialEq for DsaKeypair {
 }
 
 impl Eq for DsaKeypair {}
-
-impl Decode for DsaKeypair {
-    type Error = Error;
-
-    fn decode(reader: &mut Decoder<impl Reader>) -> Result<Self> {
-        let public = DsaPublicKey::decode(reader)?;
-        let private = DsaPrivateKey::decode(reader)?;
-        DsaKeypair::new(public, private)
-    }
-}
 
 impl From<DsaKeypair> for DsaPublicKey {
     fn from(keypair: DsaKeypair) -> DsaPublicKey {

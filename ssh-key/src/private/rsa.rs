@@ -15,8 +15,8 @@ use {
 };
 
 /// RSA private key.
-#[derive(Clone, Encode)]
-#[ssh(crate = encoding)]
+#[derive(Clone, Decode, Encode)]
+#[ssh(crate = encoding, error = Error, try_new = Self::new)]
 pub struct RsaPrivateKey {
     /// RSA private exponent.
     d: Mpint,
@@ -97,18 +97,6 @@ impl Drop for RsaPrivateKey {
     }
 }
 
-impl Decode for RsaPrivateKey {
-    type Error = Error;
-
-    fn decode(reader: &mut Decoder<impl Reader>) -> Result<Self> {
-        let d = Mpint::decode(reader)?;
-        let iqmp = Mpint::decode(reader)?;
-        let p = Mpint::decode(reader)?;
-        let q = Mpint::decode(reader)?;
-        Self::new(d, iqmp, p, q)
-    }
-}
-
 impl Eq for RsaPrivateKey {}
 impl PartialEq for RsaPrivateKey {
     fn eq(&self, other: &Self) -> bool {
@@ -176,6 +164,7 @@ impl Debug for RsaKeypair {
     }
 }
 
+// OpenSSH keypairs store (n, e), reversing the (e, n) order of RSA public keys.
 impl Decode for RsaKeypair {
     type Error = Error;
 

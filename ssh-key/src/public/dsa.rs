@@ -2,7 +2,7 @@
 
 use crate::{Error, Mpint, Result};
 use core::hash::{Hash, Hasher};
-use encoding::{Decode, Decoder, Encode, Reader};
+use encoding::{Decode, Encode};
 
 #[cfg(feature = "dsa")]
 use encoding::Uint;
@@ -10,8 +10,8 @@ use encoding::Uint;
 /// Digital Signature Algorithm (DSA) public key.
 ///
 /// Described in [FIPS 186-4 § 4.1](https://csrc.nist.gov/publications/detail/fips/186/4/final).
-#[derive(Clone, Debug, Encode, Eq, Ord, PartialEq, PartialOrd)]
-#[ssh(crate = encoding)]
+#[derive(Clone, Debug, Decode, Encode, Eq, Ord, PartialEq, PartialOrd)]
+#[ssh(crate = encoding, error = Error, try_new = Self::new)]
 pub struct DsaPublicKey {
     /// Prime modulus.
     p: Mpint,
@@ -68,18 +68,6 @@ impl DsaPublicKey {
     #[must_use]
     pub fn y(&self) -> &Mpint {
         &self.y
-    }
-}
-
-impl Decode for DsaPublicKey {
-    type Error = Error;
-
-    fn decode(reader: &mut Decoder<impl Reader>) -> Result<Self> {
-        let p = Mpint::decode(reader)?;
-        let q = Mpint::decode(reader)?;
-        let g = Mpint::decode(reader)?;
-        let y = Mpint::decode(reader)?;
-        Self::new(p, q, g, y)
     }
 }
 
