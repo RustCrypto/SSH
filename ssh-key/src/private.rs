@@ -134,7 +134,7 @@ pub use crate::mldsa::MlDsaKeypair;
 pub use self::ecdsa::{EcdsaKeypair, EcdsaPrivateKey};
 
 #[cfg(all(feature = "alloc", feature = "ecdsa"))]
-pub use self::sk::SkEcdsaSha2NistP256;
+pub use self::sk::{SkEcdsaSha2NistP256, SkEcdsaSha2NistP384};
 
 use crate::{Algorithm, Cipher, Error, Kdf, PublicKey, Result, public};
 use cipher::Tag;
@@ -1082,6 +1082,15 @@ impl From<MlDsa87P384Keypair> for PrivateKey {
 #[cfg(all(feature = "alloc", feature = "ecdsa"))]
 impl From<SkEcdsaSha2NistP256> for PrivateKey {
     fn from(keypair: SkEcdsaSha2NistP256) -> PrivateKey {
+        KeypairData::from(keypair)
+            .try_into()
+            .expect(CONVERSION_ERROR_MSG)
+    }
+}
+
+#[cfg(all(feature = "alloc", feature = "ecdsa"))]
+impl From<SkEcdsaSha2NistP384> for PrivateKey {
+    fn from(keypair: SkEcdsaSha2NistP384) -> PrivateKey {
         KeypairData::from(keypair)
             .try_into()
             .expect(CONVERSION_ERROR_MSG)

@@ -12,7 +12,7 @@ use {
 };
 
 #[cfg(feature = "ecdsa")]
-use super::{EcdsaPublicKey, SkEcdsaSha2NistP256};
+use super::{EcdsaPublicKey, SkEcdsaSha2NistP256, SkEcdsaSha2NistP384};
 
 #[cfg(all(feature = "mldsa", feature = "ed25519"))]
 use super::MlDsa44Ed25519PublicKey;
@@ -68,6 +68,12 @@ pub enum KeyData {
     #[cfg(feature = "ecdsa")]
     SkEcdsaSha2NistP256(SkEcdsaSha2NistP256),
 
+    /// Security Key (FIDO/U2F) using ECDSA/NIST P-384 as specified in [PROTOCOL.u2f].
+    ///
+    /// [PROTOCOL.u2f]: https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.u2f?annotate=HEAD
+    #[cfg(feature = "ecdsa")]
+    SkEcdsaSha2NistP384(SkEcdsaSha2NistP384),
+
     /// Security Key (FIDO/U2F) using Ed25519 as specified in [PROTOCOL.u2f].
     ///
     /// [PROTOCOL.u2f]: https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.u2f?annotate=HEAD
@@ -104,6 +110,8 @@ impl KeyData {
             Self::MlDsa87P384(key) => key.algorithm(),
             #[cfg(feature = "ecdsa")]
             Self::SkEcdsaSha2NistP256(_) => Algorithm::SkEcdsaSha2NistP256,
+            #[cfg(feature = "ecdsa")]
+            Self::SkEcdsaSha2NistP384(_) => Algorithm::SkEcdsaSha2NistP384,
             Self::SkEd25519(_) => Algorithm::SkEd25519,
             #[cfg(feature = "alloc")]
             Self::Certificate(cert) => cert.algorithm(),
@@ -197,6 +205,16 @@ impl KeyData {
     pub fn sk_ecdsa_p256(&self) -> Option<&SkEcdsaSha2NistP256> {
         match self {
             Self::SkEcdsaSha2NistP256(sk) => Some(sk),
+            _ => None,
+        }
+    }
+
+    /// Get FIDO/U2F ECDSA/NIST P-384 public key if this key is the correct type.
+    #[cfg(feature = "ecdsa")]
+    #[must_use]
+    pub fn sk_ecdsa_p384(&self) -> Option<&SkEcdsaSha2NistP384> {
+        match self {
+            Self::SkEcdsaSha2NistP384(sk) => Some(sk),
             _ => None,
         }
     }
@@ -295,6 +313,13 @@ impl KeyData {
         matches!(self, Self::SkEcdsaSha2NistP256(_))
     }
 
+    /// Is this key a FIDO/U2F ECDSA/NIST P-384 key?
+    #[cfg(feature = "ecdsa")]
+    #[must_use]
+    pub fn is_sk_ecdsa_p384(&self) -> bool {
+        matches!(self, Self::SkEcdsaSha2NistP384(_))
+    }
+
     /// Is this key a FIDO/U2F Ed25519 key?
     #[must_use]
     pub fn is_sk_ed25519(&self) -> bool {
@@ -350,6 +375,10 @@ impl KeyData {
             Algorithm::SkEcdsaSha2NistP256 => {
                 SkEcdsaSha2NistP256::decode(reader).map(Self::SkEcdsaSha2NistP256)
             }
+            #[cfg(feature = "ecdsa")]
+            Algorithm::SkEcdsaSha2NistP384 => {
+                SkEcdsaSha2NistP384::decode(reader).map(Self::SkEcdsaSha2NistP384)
+            }
             Algorithm::SkEd25519 => SkEd25519::decode(reader).map(Self::SkEd25519),
             #[cfg(feature = "alloc")]
             Algorithm::Other(_) => OpaquePublicKey::decode_as(algorithm, reader).map(Self::Other),
@@ -391,6 +420,8 @@ impl KeyData {
             Self::MlDsa87P384(key) => key.encoded_len(),
             #[cfg(feature = "ecdsa")]
             Self::SkEcdsaSha2NistP256(sk) => sk.encoded_len(),
+            #[cfg(feature = "ecdsa")]
+            Self::SkEcdsaSha2NistP384(sk) => sk.encoded_len(),
             Self::SkEd25519(sk) => sk.encoded_len(),
             #[cfg(feature = "alloc")]
             Self::Certificate(cert) => cert.encoded_len(),
@@ -417,6 +448,8 @@ impl KeyData {
             Self::MlDsa87P384(key) => key.encode(writer),
             #[cfg(feature = "ecdsa")]
             Self::SkEcdsaSha2NistP256(sk) => sk.encode(writer),
+            #[cfg(feature = "ecdsa")]
+            Self::SkEcdsaSha2NistP384(sk) => sk.encode(writer),
             Self::SkEd25519(sk) => sk.encode(writer),
             #[cfg(feature = "alloc")]
             Self::Certificate(cert) => cert.encode(writer),
@@ -525,6 +558,13 @@ impl From<MlDsa87P384PublicKey> for KeyData {
 impl From<SkEcdsaSha2NistP256> for KeyData {
     fn from(public_key: SkEcdsaSha2NistP256) -> KeyData {
         Self::SkEcdsaSha2NistP256(public_key)
+    }
+}
+
+#[cfg(feature = "ecdsa")]
+impl From<SkEcdsaSha2NistP384> for KeyData {
+    fn from(public_key: SkEcdsaSha2NistP384) -> KeyData {
+        Self::SkEcdsaSha2NistP384(public_key)
     }
 }
 

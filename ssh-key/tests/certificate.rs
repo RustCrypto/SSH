@@ -48,6 +48,10 @@ const RSA_4096_CERT_EXAMPLE: &str = include_str!("examples/id_rsa_4096-cert.pub"
 #[cfg(feature = "ecdsa")]
 const SK_ECDSA_P256_CERT_EXAMPLE: &str = include_str!("examples/id_sk_ecdsa_p256-cert.pub");
 
+/// Security Key (FIDO/U2F) ECDSA/NIST P-384 OpenSSH Certificate
+#[cfg(feature = "ecdsa")]
+const SK_ECDSA_P384_CERT_EXAMPLE: &str = include_str!("examples/id_sk_ecdsa_p384-cert.pub");
+
 /// Security Key (FIDO/U2F) Ed25519 OpenSSH Certificate
 const SK_ED25519_CERT_EXAMPLE: &str = include_str!("examples/id_sk_ed25519-cert.pub");
 
@@ -402,6 +406,29 @@ fn decode_sk_ecdsa_p256_openssh() {
     );
 
     assert_eq!("ssh:", ecdsa_key.application());
+    assert_eq!(b"user@example.com", cert.comment().as_bytes());
+}
+
+#[cfg(feature = "ecdsa")]
+#[test]
+fn decode_sk_ecdsa_p384_openssh() {
+    let cert = Certificate::from_str(SK_ECDSA_P384_CERT_EXAMPLE).unwrap();
+    assert_eq!(
+        Algorithm::SkEcdsaSha2NistP384,
+        cert.public_key().algorithm()
+    );
+
+    let ecdsa_key = cert.public_key().sk_ecdsa_p384().unwrap();
+    assert_eq!(
+        &hex!(
+            "04fd2aff73b5f15461b6b4ae6de031095cdc7655aa7fe15b9dd809dc4dd2cceb2bedc9e0a3ccd21182462e4
+             a9bded779d1b0143fc4e6e091ab35f84af1f9d8be0c824931bd318d39c584217c4295d58ac0aec5ebaaf9a8
+             ea0cffaf21ae8d95e656"
+        ),
+        ecdsa_key.ec_point().as_ref(),
+    );
+
+    assert_eq!("ssh:p384-test", ecdsa_key.application());
     assert_eq!(b"user@example.com", cert.comment().as_bytes());
 }
 

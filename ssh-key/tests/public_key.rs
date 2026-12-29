@@ -6,7 +6,10 @@ use ssh_key::public::SkEd25519;
 use ssh_key::{Algorithm, PublicKey, public::Ed25519PublicKey};
 use std::collections::HashSet;
 #[cfg(all(feature = "ecdsa", feature = "alloc"))]
-use {sec1::consts::U32, ssh_key::public::SkEcdsaSha2NistP256};
+use {
+    sec1::consts::{U32, U48},
+    ssh_key::public::{SkEcdsaSha2NistP256, SkEcdsaSha2NistP384},
+};
 
 #[cfg(feature = "ecdsa")]
 use ssh_key::EcdsaCurve;
@@ -47,6 +50,10 @@ const OPENSSH_RSA_4096_EXAMPLE: &str = include_str!("examples/id_rsa_4096.pub");
 /// Security Key (FIDO/U2F) ECDSA/NIST P-256 OpenSSH-formatted public key
 #[cfg(feature = "ecdsa")]
 const OPENSSH_SK_ECDSA_P256_EXAMPLE: &str = include_str!("examples/id_sk_ecdsa_p256.pub");
+
+/// Security Key (FIDO/U2F) ECDSA/NIST P-384 OpenSSH-formatted public key
+#[cfg(feature = "ecdsa")]
+const OPENSSH_SK_ECDSA_P384_EXAMPLE: &str = include_str!("examples/id_sk_ecdsa_p384.pub");
 
 /// Security Key (FIDO/U2F) Ed25519 OpenSSH-formatted public key
 const OPENSSH_SK_ED25519_EXAMPLE: &str = include_str!("examples/id_sk_ed25519.pub");
@@ -341,6 +348,55 @@ fn new_sk_ecdsa_p256() {
     let key = PublicKey::from_openssh(OPENSSH_SK_ECDSA_P256_EXAMPLE).unwrap();
 
     let ecdsa_key = key.key_data().sk_ecdsa_p256().unwrap();
+    assert_eq!(&sk_key, ecdsa_key);
+}
+
+#[cfg(feature = "ecdsa")]
+#[test]
+fn decode_sk_ecdsa_p384_openssh() {
+    let key = PublicKey::from_openssh(OPENSSH_SK_ECDSA_P384_EXAMPLE).unwrap();
+    assert_eq!(Algorithm::SkEcdsaSha2NistP384, key.key_data().algorithm());
+
+    let ecdsa_key = key.key_data().sk_ecdsa_p384().unwrap();
+    assert_eq!(
+        &hex!(
+            "04fd2aff73b5f15461b6b4ae6de031095cdc7655aa7fe15b9dd809dc4dd2cceb2bedc9e0a3ccd21182462e4
+             a9bded779d1b0143fc4e6e091ab35f84af1f9d8be0c824931bd318d39c584217c4295d58ac0aec5ebaaf9a8
+             ea0cffaf21ae8d95e656"
+        ),
+        ecdsa_key.ec_point().as_ref(),
+    );
+
+    assert_eq!("ssh:p384-test", ecdsa_key.application());
+
+    #[cfg(feature = "alloc")]
+    assert_eq!(b"user@example.com", key.comment().as_bytes());
+
+    #[cfg(feature = "sha2")]
+    assert_eq!(
+        "SHA256:jmUodtG4YxZ+/EHP68xr33PEHr/mHBBG3quDlCa5l/g",
+        &key.fingerprint(Default::default()).to_string(),
+    );
+}
+
+#[cfg(all(feature = "ecdsa", feature = "alloc"))]
+#[test]
+fn new_sk_ecdsa_p384() {
+    const EXAMPLE_EC_POINT: [u8; 97] = [
+        0x04, 0xfd, 0x2a, 0xff, 0x73, 0xb5, 0xf1, 0x54, 0x61, 0xb6, 0xb4, 0xae, 0x6d, 0xe0, 0x31,
+        0x09, 0x5c, 0xdc, 0x76, 0x55, 0xaa, 0x7f, 0xe1, 0x5b, 0x9d, 0xd8, 0x09, 0xdc, 0x4d, 0xd2,
+        0xcc, 0xeb, 0x2b, 0xed, 0xc9, 0xe0, 0xa3, 0xcc, 0xd2, 0x11, 0x82, 0x46, 0x2e, 0x4a, 0x9b,
+        0xde, 0xd7, 0x79, 0xd1, 0xb0, 0x14, 0x3f, 0xc4, 0xe6, 0xe0, 0x91, 0xab, 0x35, 0xf8, 0x4a,
+        0xf1, 0xf9, 0xd8, 0xbe, 0x0c, 0x82, 0x49, 0x31, 0xbd, 0x31, 0x8d, 0x39, 0xc5, 0x84, 0x21,
+        0x7c, 0x42, 0x95, 0xd5, 0x8a, 0xc0, 0xae, 0xc5, 0xeb, 0xaa, 0xf9, 0xa8, 0xea, 0x0c, 0xff,
+        0xaf, 0x21, 0xae, 0x8d, 0x95, 0xe6, 0x56,
+    ];
+
+    let ec_point = sec1::EncodedPoint::<U48>::from_bytes(EXAMPLE_EC_POINT).unwrap();
+    let sk_key = SkEcdsaSha2NistP384::new(ec_point, "ssh:p384-test".to_string());
+    let key = PublicKey::from_openssh(OPENSSH_SK_ECDSA_P384_EXAMPLE).unwrap();
+
+    let ecdsa_key = key.key_data().sk_ecdsa_p384().unwrap();
     assert_eq!(&sk_key, ecdsa_key);
 }
 

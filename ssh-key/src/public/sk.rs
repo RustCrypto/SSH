@@ -10,7 +10,10 @@ use encoding::{CheckedSum, Decode, Decoder, Encode, Reader, Writer};
 use alloc::{borrow::ToOwned, string::String};
 
 #[cfg(feature = "ecdsa")]
-use crate::{EcdsaCurve, public::ecdsa::EcdsaNistP256PublicKey};
+use crate::{
+    EcdsaCurve,
+    public::ecdsa::{EcdsaNistP256PublicKey, EcdsaNistP384PublicKey},
+};
 
 /// Default FIDO/U2F Security Key application string.
 const DEFAULT_APPLICATION_STRING: &str = "ssh:";
@@ -118,6 +121,113 @@ impl From<EcdsaNistP256PublicKey> for SkEcdsaSha2NistP256 {
 #[cfg(feature = "ecdsa")]
 impl From<SkEcdsaSha2NistP256> for EcdsaNistP256PublicKey {
     fn from(sk: SkEcdsaSha2NistP256) -> EcdsaNistP256PublicKey {
+        sk.ec_point
+    }
+}
+
+/// Security Key (FIDO/U2F) ECDSA/NIST P-384 public key as specified in
+/// [PROTOCOL.u2f](https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.u2f?annotate=HEAD).
+#[cfg(feature = "ecdsa")]
+#[cfg_attr(not(feature = "alloc"), expect(missing_copy_implementations))]
+#[derive(Clone, Debug, Eq, Ord, Hash, PartialEq, PartialOrd)]
+pub struct SkEcdsaSha2NistP384 {
+    /// Elliptic curve point representing a public key.
+    ec_point: EcdsaNistP384PublicKey,
+
+    /// FIDO/U2F application (typically `ssh:`)
+    #[cfg(feature = "alloc")]
+    application: String,
+}
+
+#[cfg(feature = "ecdsa")]
+impl SkEcdsaSha2NistP384 {
+    /// Construct new instance of SkEcdsaSha2NistP384.
+    #[cfg(feature = "alloc")]
+    pub fn new(ec_point: EcdsaNistP384PublicKey, application: impl Into<String>) -> Self {
+        SkEcdsaSha2NistP384 {
+            ec_point,
+            application: application.into(),
+        }
+    }
+
+    /// Get the elliptic curve point for this Security Key.
+    #[must_use]
+    pub fn ec_point(&self) -> &EcdsaNistP384PublicKey {
+        &self.ec_point
+    }
+
+    /// Get the FIDO/U2F application (typically `ssh:`).
+    #[cfg(not(feature = "alloc"))]
+    pub fn application(&self) -> &str {
+        DEFAULT_APPLICATION_STRING
+    }
+
+    /// Get the FIDO/U2F application (typically `ssh:`).
+    #[cfg(feature = "alloc")]
+    #[must_use]
+    pub fn application(&self) -> &str {
+        &self.application
+    }
+}
+
+#[cfg(feature = "ecdsa")]
+impl Decode for SkEcdsaSha2NistP384 {
+    type Error = Error;
+
+    fn decode(reader: &mut Decoder<impl Reader>) -> Result<Self> {
+        if EcdsaCurve::decode(reader)? != EcdsaCurve::NistP384 {
+            return Err(Error::Crypto);
+        }
+
+        let mut buf = [0u8; 97];
+        let ec_point = EcdsaNistP384PublicKey::from_bytes(reader.read_string_bytes(&mut buf)?)?;
+
+        // application string (e.g. `ssh:`)
+        #[cfg(not(feature = "alloc"))]
+        reader.drain_prefixed()?;
+
+        Ok(Self {
+            ec_point,
+
+            #[cfg(feature = "alloc")]
+            application: String::decode(reader)?,
+        })
+    }
+}
+
+#[cfg(feature = "ecdsa")]
+impl Encode for SkEcdsaSha2NistP384 {
+    fn encoded_len(&self) -> encoding::Result<usize> {
+        [
+            EcdsaCurve::NistP384.encoded_len()?,
+            self.ec_point.as_bytes().encoded_len()?,
+            self.application().encoded_len()?,
+        ]
+        .checked_sum()
+    }
+
+    fn encode(&self, writer: &mut impl Writer) -> encoding::Result<()> {
+        EcdsaCurve::NistP384.encode(writer)?;
+        self.ec_point.as_bytes().encode(writer)?;
+        self.application().encode(writer)?;
+        Ok(())
+    }
+}
+
+#[cfg(feature = "ecdsa")]
+impl From<EcdsaNistP384PublicKey> for SkEcdsaSha2NistP384 {
+    fn from(ec_point: EcdsaNistP384PublicKey) -> SkEcdsaSha2NistP384 {
+        SkEcdsaSha2NistP384 {
+            ec_point,
+            #[cfg(feature = "alloc")]
+            application: DEFAULT_APPLICATION_STRING.to_owned(),
+        }
+    }
+}
+
+#[cfg(feature = "ecdsa")]
+impl From<SkEcdsaSha2NistP384> for EcdsaNistP384PublicKey {
+    fn from(sk: SkEcdsaSha2NistP384) -> EcdsaNistP384PublicKey {
         sk.ec_point
     }
 }

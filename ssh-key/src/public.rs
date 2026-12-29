@@ -25,7 +25,10 @@ pub use self::{
 };
 
 #[cfg(feature = "ecdsa")]
-pub use self::{ecdsa::EcdsaPublicKey, sk::SkEcdsaSha2NistP256};
+pub use self::{
+    ecdsa::EcdsaPublicKey,
+    sk::{SkEcdsaSha2NistP256, SkEcdsaSha2NistP384},
+};
 
 #[cfg(all(feature = "mldsa", feature = "ed25519"))]
 pub use crate::composite::MlDsa44Ed25519PublicKey;
@@ -488,6 +491,13 @@ impl From<RsaPublicKey> for PublicKey {
 #[cfg(feature = "ecdsa")]
 impl From<SkEcdsaSha2NistP256> for PublicKey {
     fn from(public_key: SkEcdsaSha2NistP256) -> PublicKey {
+        KeyData::from(public_key).into()
+    }
+}
+
+#[cfg(feature = "ecdsa")]
+impl From<SkEcdsaSha2NistP384> for PublicKey {
+    fn from(public_key: SkEcdsaSha2NistP384) -> PublicKey {
         KeyData::from(public_key).into()
     }
 }
