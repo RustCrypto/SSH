@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 0.8.0-pre (unreleased)
+## 0.8.0-rc.0 (2026-12-28)
 ### Added
 - Re-export `Generate` with the `rand_core` feature. Ed25519 and both
   composites implement it for private keys and keypairs.
@@ -52,8 +52,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `critical_option_data` and `extension_data`. Pass `[]` for a flag or
   `text.encode_vec()?` for an SSH string. See the [migration guide](README.md#migrating-from-07).
 
+### Fixed
+- Encode ECDSA private scalars as minimal SSH `mpint` values. Decoding
+  still accepts padded scalars ([#680]).
+- Zeroize PuTTY PPK passphrases and key material on drop, including
+  when parsing or decryption fails ([#685], [#709]).
+
 [#313]: https://github.com/RustCrypto/SSH/issues/313
 [#651]: https://github.com/RustCrypto/SSH/issues/651
+[#680]: https://github.com/RustCrypto/SSH/pull/680
+[#685]: https://github.com/RustCrypto/SSH/pull/685
+[#709]: https://github.com/RustCrypto/SSH/pull/709
 
 ## 0.7.1 (2026-12-19)
 ### Added

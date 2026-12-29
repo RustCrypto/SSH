@@ -4,9 +4,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 0.8.0-pre (unreleased)
+## 0.8.0-rc.0 (2026-12-28)
 ### Changed
-- Align the version with `ssh-key` and re-export v0.8.0-pre. With `alloc`,
+- Align the version with `ssh-key` and re-export v0.8.0-rc.0. With `alloc`,
   `Certificate::critical_options` and `Certificate::extensions` now return
   borrowed views of the signed data. See the [ssh-key migration guide](../ssh-key/README.md#migrating-from-07).
 
