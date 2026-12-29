@@ -39,7 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Applications must reject critical options they cannot recognize and enforce,
   including after successful `validate` or `validate_at` calls.
 - Borrow the nonce and reserved bytes from the retained signed data.
-  Require `ssh-encoding` v0.4.3.
+- Require `ssh-encoding` v0.4.4 to derive `Decode` for RSA and DSA keys
+  and certificate timestamps using their existing constructors.
 
 ### Removed
 - Remove `LowerHex` and `UpperHex` for Ed25519 and ECDSA private keys.

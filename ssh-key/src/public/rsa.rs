@@ -2,7 +2,7 @@
 
 use crate::{Error, Mpint, Result};
 use core::hash::{Hash, Hasher};
-use encoding::{CheckedSum, Decode, Decoder, Encode, Reader, Writer};
+use encoding::{Decode, Encode};
 
 #[cfg(feature = "rsa")]
 use {
@@ -14,7 +14,8 @@ use {
 /// RSA public key.
 ///
 /// Described in [RFC4253 § 6.6](https://datatracker.ietf.org/doc/html/rfc4253#section-6.6).
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Decode, Encode, Eq, Ord, PartialEq, PartialOrd)]
+#[ssh(crate = encoding, error = Error, try_new = Self::new)]
 pub struct RsaPublicKey {
     /// RSA public exponent.
     e: Mpint,
@@ -23,6 +24,7 @@ pub struct RsaPublicKey {
     n: Mpint,
 
     /// Length of this key in bits.
+    #[ssh(skip)]
     bits: u32,
 }
 
@@ -60,27 +62,6 @@ impl RsaPublicKey {
     #[must_use]
     pub fn key_size(&self) -> u32 {
         self.bits
-    }
-}
-
-impl Decode for RsaPublicKey {
-    type Error = Error;
-
-    fn decode(reader: &mut Decoder<impl Reader>) -> Result<Self> {
-        let e = Mpint::decode(reader)?;
-        let n = Mpint::decode(reader)?;
-        Self::new(e, n)
-    }
-}
-
-impl Encode for RsaPublicKey {
-    fn encoded_len(&self) -> encoding::Result<usize> {
-        [self.e.encoded_len()?, self.n.encoded_len()?].checked_sum()
-    }
-
-    fn encode(&self, writer: &mut impl Writer) -> encoding::Result<()> {
-        self.e.encode(writer)?;
-        self.n.encode(writer)
     }
 }
 
